@@ -835,7 +835,7 @@ export async function ensureDemoHotelProvisioned(params: {
 
     const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
     const hotelName =
-      params.lang === 'en' ? 'Mahli Demo Hotel' : 'فندق مهلي التجريبي';
+      params.lang === 'en' ? 'Oqi Demo Hotel' : 'فندق أُقي التجريبي';
     const termsText =
       params.lang === 'en' ? DEFAULT_HOTEL_TERMS_EN : DEFAULT_HOTEL_TERMS_AR;
     const welcomeTemplate =

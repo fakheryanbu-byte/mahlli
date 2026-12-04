@@ -1,5 +1,5 @@
 export const ar = {
-  appTitle: 'مهلي',
+  appTitle: 'أُقي',
   appSubtitle: 'تحضير بيانات تسجيل الدخول وإرسالها مباشرةً عبر واتساب أو لبوابة الفندق',
   langToggle: 'English',
   clearMyData: 'مسح بياناتي',
@@ -431,6 +431,10 @@ export const ar = {
   ownerSuspendButton: 'إيقاف',
   ownerReactivateButton: 'تفعيل',
   ownerDeleteButton: 'حذف',
+  ownerSendEmailButton: 'إرسال إيميل',
+  ownerSendWhatsAppButton: 'إرسال واتس',
+  ownerEmailSubjectPrefix: 'منصة أُقي',
+  ownerContactGreeting: 'السلام عليكم إدارة',
   ownerConfirmDelete: 'تأكيد الحذف',
   ownerCancelDelete: 'إلغاء',
   ownerEmptyHotels: 'لا توجد فنادق مطابقة للبحث أو التصفية الحالية.',
@@ -1007,12 +1011,12 @@ export const ar = {
   loyaltyErrInvalidFormat: 'صيغة كود بطاقة الولاء غير صحيحة. مثال: ML-7K4P9Q',
   loyaltyErrNotFound: 'كود بطاقة الولاء غير موجود. يرجى التأكد من الكود.',
   loyaltyErrWrongHotel: 'بطاقة الولاء هذه خاصة بفندق آخر ولا تنطبق على هذا الفندق.',
-  loyaltyErrExhausted: 'تم استنفاد جميع الاستخدامات المتاحة (٣ من ٣) لبطاقة الولاء هذه.',
+  loyaltyErrExhausted: 'تم استنفاد جميع الاستخدامات المتاحة (3 من 3) لبطاقة الولاء هذه.',
   loyaltyErrInactive: 'تم إلغاء بطاقة الولاء هذه ولم تعد فعّالة.',
   loyaltyErrCheckFailed: 'تعذر التحقق من كود الولاء حالياً. يرجى المحاولة مرة أخرى.',
 
   // Guest Approved Loyalty Card & Saved 9:16 Image
-  loyaltyCardTitle: 'بطاقة ولاء — خصم ١٠٪ يتجدد مع كل إقامة',
+  loyaltyCardTitle: 'بطاقة ولاء — خصم 10% يتجدد مع كل إقامة',
   loyaltyCardSubtitle: 'صلاحية مفتوحة · عند الحجز المباشر عبر الاستقبال فقط',
   loyaltyCardCodeLabel: 'الكود',
   loyaltyCardMaxNextLabel: 'سعر الليلة القادم',
@@ -1024,7 +1028,7 @@ export const ar = {
   loyaltyCardPerNight: 'لليلة',
   loyaltyCardTierUsedTag: 'مُستخدمة',
   loyaltyCardTierNextTag: 'القادمة',
-  loyaltyCardExhaustedBadge: 'تم استنفاد الاستخدامات (٣ / ٣)',
+  loyaltyCardExhaustedBadge: 'تم استنفاد الاستخدامات (3 / 3)',
   loyaltyCardRevokedBadge: 'بطاقة الولاء ملغاة',
   loyaltyCardShareHint:
     'تنطبق على الحجز المباشر عبر الاستقبال فقط، وبطاقة الولاء لضيوفنا الحريصين على سلامة الوحدة.',
@@ -1037,14 +1041,14 @@ export const ar = {
     'الحجز عبر الاستقبال فقط · صلاحية مفتوحة · لضيوفنا الحريصين على سلامة الوحدة',
 
   // Hotel Reception Loyalty Panel
-  hotelLoyaltyPendingBadge: 'بطاقة ولاء (خصم ١٠٪)',
+  hotelLoyaltyPendingBadge: 'بطاقة ولاء (خصم 10%)',
   hotelLoyaltyPanelTitle: 'بطاقة ولاء مفعّلة على هذا الطلب (حجز استقبال)',
   hotelLoyaltyCodeLabel: 'كود البطاقة',
   hotelLoyaltyIssuerLabel: 'صاحب البطاقة',
   hotelLoyaltyPrevPriceLabel: 'السعر الأساسي السابق',
   hotelLoyaltyMaxCapLabel: 'سعر الليلة بعد الخصم لهذه المرة',
   hotelLoyaltyAutoAppliedHint:
-    'تم احتساب السعر الأصلي والسعر بعد خصم ١٠٪ تلقائياً حسب رقم الاستخدام وهما مقفلان دون تعديل — أدخل رقم الغرفة واعتمد الطلب فقط.',
+    'تم احتساب السعر الأصلي والسعر بعد خصم 10% تلقائياً حسب رقم الاستخدام وهما مقفلان دون تعديل — أدخل رقم الغرفة واعتمد الطلب فقط.',
   hotelLoyaltyLockedBadge: 'تلقائي · مقفل',
   hotelLoyaltyApplyAutoBtn: 'تطبيق سعر الولاء التلقائي',
   hotelLoyaltyCapWarning:
@@ -1053,7 +1057,7 @@ export const ar = {
   hotelLoyaltyRedeemedLabel: 'استخدم بطاقة ولاء',
   hotelLoyaltyUseNumberPrefix: 'المرة',
   hotelLoyaltyErrExhausted:
-    'تعذرت الموافقة: تم استنفاد جميع الاستخدامات (٣ مرات) لبطاقة الولاء المرفقة.',
+    'تعذرت الموافقة: تم استنفاد جميع الاستخدامات (3 مرات) لبطاقة الولاء المرفقة.',
   hotelLoyaltyErrNotFound:
     'تعذرت الموافقة: كود بطاقة الولاء المرفق غير موجود.',
   hotelLoyaltyErrWrongHotel:
@@ -1063,6 +1067,98 @@ export const ar = {
   hotelLoyaltyRevokingBtn: 'جاري الإلغاء...',
   hotelLoyaltyRevokedBadge: 'بطاقة الولاء ملغاة',
   hotelLoyaltyRevokeHint: 'تُستخدم في حال خروج العميل المبكر أو طلب الاسترداد',
+
+  // App Store & Google Play Compliance: Account Deletion & Privacy Policy
+  footerPrivacyPolicyLink: 'سياسة الخصوصية',
+  footerDeleteAccountLink: 'حذف الحساب والبيانات',
+  legalBackToAppButton: 'العودة إلى التطبيق',
+  deleteAccountTriggerButton: 'حذف الحساب',
+  deleteAccountModalTitle: 'حذف الحساب نهائياً',
+  deleteAccountModalSubtitle:
+    'سيؤدي هذا الإجراء إلى حذف حسابك وجميع بيانات الفندق المرتبطة به نهائياً ولا يمكن التراجع عنه (وليس تعطيلاً مؤقتاً).',
+  deleteAccountScopeTitle: 'البيانات التي سيتم حذفها نهائياً وفوراً:',
+  deleteAccountScopeHotel: 'ملف الفندق، بيانات التواصل، وإعدادات الإدارة وكلمة المرور.',
+  deleteAccountScopeStaff: 'سجلات الموظفين، جداول الدوام، الحضور والانصراف، الإجازات، وتقارير الورديات.',
+  deleteAccountScopeGuests: 'طلبات تسجيل دخول النزلاء وبطاقات الولاء المرتبطة بالفندق.',
+  deleteAccountScopeAuth: 'حساب الدخول من نظام المصادقة وتحرير البريد الإلكتروني.',
+  deleteAccountPasswordLabel: 'أدخل كلمة مرور حسابك للتأكيد',
+  deleteAccountPasswordPlaceholder: 'كلمة المرور الحالية',
+  deleteAccountGoogleReauthHint:
+    'عند الضغط على تأكيد الحذف، ستظهر نافذة للتحقق من حساب Google قبل إتمام الحذف النهائي.',
+  deleteAccountConfirmCheckbox:
+    'أؤكد رغبتي في حذف حسابي وجميع بياناته نهائياً وأعلم أنه لا يمكن استعادتها بعد ذلك.',
+  deleteAccountConfirmButton: 'حذف الحساب نهائياً',
+  deleteAccountDeletingButton: 'جارٍ حذف الحساب والبيانات...',
+  deleteAccountCancelButton: 'إلغاء',
+  deleteAccountDemoProtectedErr:
+    'هذا الحساب مخصص للمعاينة التجريبية المشتركة ولا يمكن حذفه. يمكنك تجربة الحذف النهائي على أي حساب فندق مسجّل.',
+  deleteAccountPasswordRequiredErr: 'يرجى إدخال كلمة المرور الحالية لتأكيد هويتك.',
+  deleteAccountConfirmRequiredErr: 'يرجى تأكيد الموافقة على الحذف النهائي أولاً.',
+  deleteAccountSuccessTitle: 'تم حذف الحساب وجميع بياناته نهائياً',
+  deleteAccountSuccessDesc:
+    'تمت إزالة حسابك وكافة السجلات المرتبطة به من النظام بنجاح.',
+
+  // External Delete Account Web Page (/delete-account)
+  deleteWebPageTitle: 'حذف الحساب والبيانات — منصة أُقي',
+  deleteWebPageSubtitle:
+    'تتيح لك هذه الصفحة حذف حساب فندقك وجميع بياناته نهائياً وفوراً من الويب (حتى بعد إزالة التطبيق)، أو إرسال طلب حذف لبيانات النزلاء.',
+  deleteWebDeveloperLabel: 'المطوّر / المشغّل:',
+  deleteWebSupportLabel: 'بريد الدعم والخصوصية:',
+  deleteWebInstantTab: 'حذف الحساب فوراً (أصحاب الفنادق)',
+  deleteWebRequestTab: 'طلب حذف بيانات (النزلاء / تعذّر الدخول)',
+  deleteWebInstantSignedInNote: 'أنت مسجّل الدخول حالياً بالحساب:',
+  deleteWebInstantEmailLabel: 'البريد الإلكتروني للحساب',
+  deleteWebInstantEmailPlaceholder: 'hotel@example.com',
+  deleteWebInstantDesc:
+    'أدخل بريد حسابك وكلمة المرور لتأكيد هويتك وحذف الحساب وجميع السجلات المرتبطة به نهائياً خلال لحظات.',
+  deleteWebRequestDesc:
+    'إذا كنت نزيلاً وترغب بحذف بيانات تسجيل دخولك، أو صاحب فندق يتعذّر عليه الدخول، أرسل طلبك هنا وسنعالجه خلال مدة أقصاها 7 أيام عمل.',
+  deleteWebRequesterTypeLabel: 'نوع الطلب',
+  deleteWebRequesterGuest: 'حذف بيانات نزيل (تسجيل دخول)',
+  deleteWebRequesterHotel: 'حذف حساب فندق (تعذّر تسجيل الدخول)',
+  deleteWebRequestEmailLabel: 'البريد الإلكتروني للتواصل أو الحساب',
+  deleteWebRequestPhoneLabel: 'رقم الجوال (اختياري)',
+  deleteWebRequestHotelNameLabel: 'اسم الفندق (اختياري)',
+  deleteWebRequestDetailsLabel: 'تفاصيل إضافية (اختياري)',
+  deleteWebRequestDetailsPlaceholder: 'مثال: تاريخ الإقامة أو أي معلومة تساعدنا في تحديد السجل وحذفه.',
+  deleteWebRequestSubmitBtn: 'إرسال طلب الحذف',
+  deleteWebRequestSubmittingBtn: 'جارٍ إرسال الطلب...',
+  deleteWebRequestSuccessTitle: 'تم استلام طلب حذف البيانات بنجاح',
+  deleteWebRequestSuccessDesc:
+    'سيتم مراجعة طلبك وتنفيذ الحذف النهائي خلال مدة أقصاها 7 أيام عمل، وسنؤكد لك عبر البريد الإلكتروني.',
+  deleteWebRequestRefLabel: 'رقم الطلب المرجعي:',
+  deleteWebDirectEmailHint: 'أو يمكنك مراسلتنا مباشرة عبر البريد الإلكتروني:',
+  deleteWebDisclosureTitle: 'تفاصيل البيانات التي تُحذف وسياسة الاحتفاظ',
+  deleteWebDisclosureColData: 'نوع البيانات',
+  deleteWebDisclosureColAction: 'الإجراء عند الحذف',
+  deleteWebDisclosureColRetention: 'مدة الاحتفاظ',
+  deleteWebDisclosureRow1Data: 'بيانات حساب الفندق والمصادقة والتواصل',
+  deleteWebDisclosureRow1Action: 'حذف نهائي كامل وتحرير البريد',
+  deleteWebDisclosureRow1Retention: '0 يوم (فوري)',
+  deleteWebDisclosureRow2Data: 'بيانات الموظفين، الدوام، الحضور، الإجازات، وتقارير الورديات',
+  deleteWebDisclosureRow2Action: 'حذف نهائي كامل',
+  deleteWebDisclosureRow2Retention: '0 يوم (فوري)',
+  deleteWebDisclosureRow3Data: 'سجلات تسجيل دخول النزلاء وبطاقات الولاء المرتبطة',
+  deleteWebDisclosureRow3Action: 'حذف نهائي كامل',
+  deleteWebDisclosureRow3Retention: '0 يوم (فوري)',
+  deleteWebDisclosureRow4Data: 'صور الوثائق (الهوية / الإقامة / الجواز)',
+  deleteWebDisclosureRow4Action: 'لا تُخزّن أصلاً (قراءة نصية لحظية فقط)',
+  deleteWebDisclosureRow4Retention: 'غير مخزّنة',
+  deleteWebDisclosureRow5Data: 'طلبات الحذف اليدوية عبر النموذج',
+  deleteWebDisclosureRow5Action: 'تنفيذ الحذف ثم إزالة الطلب بعد الإتمام',
+  deleteWebDisclosureRow5Retention: 'حتى 7 أيام عمل',
+
+  // Owner Dashboard: External Deletion Requests Panel
+  ownerDeletionRequestsBtn: 'طلبات حذف البيانات',
+  ownerDeletionRequestsTitle: 'طلبات حذف الحساب والبيانات الواردة',
+  ownerDeletionRequestsEmpty: 'لا توجد طلبات حذف بيانات حالياً.',
+  ownerDeletionRequestMarkDone: 'تحديد كمُنفّذ',
+  ownerDeletionRequestStatusPending: 'قيد المعالجة',
+  ownerDeletionRequestStatusDone: 'تم التنفيذ',
+
+  // Privacy Policy Page (/privacy)
+  privacyPageTitle: 'سياسة الخصوصية — منصة أُقي',
+  privacyPageUpdatedLabel: 'آخر تحديث: أبريل 2026',
 };
 
 export type TranslationKeys = typeof ar;

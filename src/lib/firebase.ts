@@ -1,10 +1,12 @@
 import { initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
   EmailAuthProvider,
   getAuth,
   GoogleAuthProvider,
   reauthenticateWithCredential,
+  reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
@@ -109,6 +111,40 @@ export async function changeSignedInUserPassword(
   await updatePassword(user, newPassword);
 }
 
+export function isCurrentUserPasswordProvider(user: User | null): boolean {
+  if (!user) return false;
+  return user.providerData.some((p) => p.providerId === 'password');
+}
+
+export async function reauthenticateCurrentUser(currentPassword?: string): Promise<User> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Not signed in.');
+  }
+  const hasPasswordProvider = isCurrentUserPasswordProvider(user);
+  if (hasPasswordProvider) {
+    if (!user.email || !currentPassword) {
+      throw Object.assign(new Error('Password required for re-authentication.'), {
+        code: 'auth/wrong-password',
+      });
+    }
+    const credential = EmailAuthProvider.credential(user.email, currentPassword);
+    await reauthenticateWithCredential(user, credential);
+    return user;
+  }
+
+  await reauthenticateWithPopup(user, googleProvider);
+  return user;
+}
+
+export async function deleteCurrentAuthUser(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Not signed in.');
+  }
+  await deleteUser(user);
+}
+
 export function formatFirebaseAuthError(err: unknown): string | null {
   const code =
     typeof err === 'object' && err !== null && 'code' in err
@@ -140,8 +176,8 @@ export function formatFirebaseAuthError(err: unknown): string | null {
 
   if (code === 'auth/requires-recent-login') {
     return isEn
-      ? 'Please sign out and sign in again before changing your password.'
-      : 'يرجى تسجيل الخروج والدخول مجدداً قبل تغيير كلمة المرور.';
+      ? 'For your security, please sign in again before completing this sensitive action.'
+      : 'لأمان حسابك، يرجى تسجيل الدخول مجدداً قبل إتمام هذا الإجراء الحساس.';
   }
 
   if (code === 'auth/email-already-in-use') {

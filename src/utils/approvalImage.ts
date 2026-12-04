@@ -261,11 +261,14 @@ function drawRoundedRect(
 }
 
 function formatStampDate(dateObj: Date, lang: Language): string {
-  return dateObj.toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  return dateObj.toLocaleDateString(
+    lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US',
+    {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    }
+  );
 }
 
 function drawHospitalityStamp(
@@ -1095,7 +1098,7 @@ export async function renderApprovalCardPng(
   ctx.stroke();
 
   const formattedDate = dateObj.toLocaleString(
-    params.lang === 'ar' ? 'ar-SA' : 'en-US',
+    params.lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US',
     {
       year: 'numeric',
       month: 'short',

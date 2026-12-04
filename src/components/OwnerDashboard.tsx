@@ -10,6 +10,7 @@ import {
   Loader2,
   LogOut,
   Mail,
+  MessageCircle,
   PauseCircle,
   Phone,
   PlayCircle,
@@ -30,6 +31,12 @@ import {
   subscribeToAllHotelsForAdmin,
   suspendHotel,
 } from '../services/hotels';
+import {
+  deleteDeletionRequestRecord,
+  markDeletionRequestCompleted,
+  subscribeToDeletionRequestsForAdmin,
+  type DeletionRequestRecord,
+} from '../services/accountDeletion';
 import { subscribeToAllLoyaltyCardsForAdmin } from '../services/loyaltyCards';
 import type {
   CheckinSessionRecord,
@@ -37,7 +44,12 @@ import type {
   Language,
   LoyaltyCardRecord,
 } from '../types/guest';
-import { isHotelExpired, isHotelOperational } from '../utils/documentRules';
+import {
+  buildWhatsAppUrl,
+  isHotelExpired,
+  isHotelOperational,
+  sanitizeWhatsAppNumber,
+} from '../utils/documentRules';
 import {
   EMPTY_HOTEL_EFFICIENCY_STATS,
   groupEfficiencyStatsByHotel,
@@ -79,6 +91,10 @@ export function OwnerDashboard({
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordSuccess, setPasswordSuccess] = useState(false);
+
+  const [deletionRequests, setDeletionRequests] = useState<DeletionRequestRecord[]>([]);
+  const [showDeletionRequests, setShowDeletionRequests] = useState(false);
+  const [busyDeletionReqId, setBusyDeletionReqId] = useState<string | null>(null);
 
   useEffect(() => {
     const unsub = subscribeToAllHotelsForAdmin(
@@ -128,11 +144,24 @@ export function OwnerDashboard({
       }
     );
 
+    const unsubDeletionReqs = subscribeToDeletionRequestsForAdmin(
+      (list) => setDeletionRequests(list),
+      () => {
+        // Ignore transient permission errors if not yet loaded
+      }
+    );
+
     return () => {
       unsubSessions();
       unsubCards();
+      unsubDeletionReqs();
     };
   }, []);
+
+  const pendingDeletionRequestsCount = useMemo(
+    () => deletionRequests.filter((r) => r.status === 'pending').length,
+    [deletionRequests]
+  );
 
   const efficiencyStatsByHotel = useMemo(
     () => groupEfficiencyStatsByHotel(allSessions, allLoyaltyCards, hotels),
@@ -147,10 +176,9 @@ export function OwnerDashboard({
     [hotels, efficiencyStatsByHotel]
   );
 
-  const numberLocale = lang === 'ar' ? 'ar-SA' : 'en-US';
-  const formatAggregateCount = (val: number) => val.toLocaleString(numberLocale);
+  const formatAggregateCount = (val: number) => val.toLocaleString('en-US');
   const formatAggregateAmount = (val: number) =>
-    val.toLocaleString(numberLocale, {
+    val.toLocaleString('en-US', {
       minimumFractionDigits: Number.isInteger(val) ? 0 : 2,
       maximumFractionDigits: 2,
     });
@@ -203,11 +231,14 @@ export function OwnerDashboard({
 
   const formatDate = (date: Date | null) => {
     if (!date) return '—';
-    return date.toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
+    return date.toLocaleDateString(
+      lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US',
+      {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      }
+    );
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -261,6 +292,20 @@ export function OwnerDashboard({
                 {adminEmail}
               </span>
             )}
+            <button
+              type="button"
+              onClick={() => setShowDeletionRequests((prev) => !prev)}
+              aria-expanded={showDeletionRequests}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#9E3B33]/30 bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold text-[#9E3B33] hover:bg-[#9E3B33]/10 whitespace-nowrap"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.ownerDeletionRequestsBtn}</span>
+              {pendingDeletionRequestsCount > 0 && (
+                <span className="tabular-nums inline-flex h-5 min-w-[20px] items-center justify-center rounded-md bg-[#9E3B33] px-1.5 text-[11px] font-bold text-[#FFFFFF]">
+                  {pendingDeletionRequestsCount}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -436,6 +481,116 @@ export function OwnerDashboard({
               </button>
             </div>
           </form>
+        )}
+
+        {showDeletionRequests && (
+          <div className="mt-5 rounded-2xl border border-[#9E3B33]/25 bg-[#FFFFFF] p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2 border-b border-[#2C2C2C]/10 pb-3">
+              <h3 className="text-sm font-bold text-[#2C2C2C]">
+                {t.ownerDeletionRequestsTitle}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowDeletionRequests(false)}
+                className="text-xs font-semibold text-[#685F58] hover:text-[#2C2C2C]"
+              >
+                {t.ownerCancelDelete}
+              </button>
+            </div>
+
+            {deletionRequests.length === 0 ? (
+              <p className="mt-3 mb-0 text-xs text-[#685F58]">
+                {t.ownerDeletionRequestsEmpty}
+              </p>
+            ) : (
+              <div className="mt-3 space-y-2.5">
+                {deletionRequests.map((req) => {
+                  const isBusy = busyDeletionReqId === req.id;
+                  return (
+                    <div
+                      key={req.id}
+                      className="flex flex-col gap-2.5 rounded-xl border border-[#2C2C2C]/10 bg-[#FAF7F2] p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`font-bold ${
+                              req.status === 'completed'
+                                ? 'text-[#2E6B47]'
+                                : 'text-[#9E3B33]'
+                            }`}
+                          >
+                            {req.status === 'completed'
+                              ? t.ownerDeletionRequestStatusDone
+                              : t.ownerDeletionRequestStatusPending}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-[#2C2C2C]">
+                            {req.requesterType === 'guest_data'
+                              ? t.deleteWebRequesterGuest
+                              : t.deleteWebRequesterHotel}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums text-[#685F58]">
+                            {formatDate(req.createdAt)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[#2C2C2C]">
+                          <span className="ltr-field font-semibold">{req.email}</span>
+                          {req.phone && (
+                            <span className="ltr-field text-[#685F58]">{req.phone}</span>
+                          )}
+                          {req.hotelName && (
+                            <span className="text-[#685F58]">{req.hotelName}</span>
+                          )}
+                        </div>
+                        {req.details && (
+                          <p className="m-0 text-[#685F58]">{req.details}</p>
+                        )}
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {req.status !== 'completed' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={async () => {
+                              setBusyDeletionReqId(req.id);
+                              try {
+                                await markDeletionRequestCompleted(req.id);
+                              } finally {
+                                setBusyDeletionReqId(null);
+                              }
+                            }}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#2E6B47] px-3 py-1 text-xs font-bold text-[#FFFFFF] hover:bg-[#2E6B47]/90 disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{t.ownerDeletionRequestMarkDone}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            setBusyDeletionReqId(req.id);
+                            try {
+                              await deleteDeletionRequestRecord(req.id);
+                            } finally {
+                              setBusyDeletionReqId(null);
+                            }
+                          }}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#9E3B33]/25 bg-[#9E3B33]/8 px-2.5 py-1 text-xs font-semibold text-[#9E3B33] hover:bg-[#9E3B33]/15 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{t.ownerDeleteButton}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
 
         {/* 4-column flat stats strip */}
@@ -660,6 +815,21 @@ export function OwnerDashboard({
                   ? 'text-[#2E6B47]'
                   : 'text-[#9E3B33]';
 
+            const hotelEmail = (hotel.email || hotel.ownerEmail || '').trim();
+            const hotelWhatsAppDigits = sanitizeWhatsAppNumber(hotel.receptionPhone);
+            const contactGreeting =
+              lang === 'ar'
+                ? `${t.ownerContactGreeting} ${hotel.name}،\n`
+                : `${t.ownerContactGreeting} ${hotel.name},\n`;
+            const emailHref = hotelEmail
+              ? `mailto:${encodeURIComponent(hotelEmail)}?subject=${encodeURIComponent(
+                  `${t.ownerEmailSubjectPrefix} — ${hotel.name}`
+                )}&body=${encodeURIComponent(contactGreeting)}`
+              : null;
+            const whatsappHref = hotelWhatsAppDigits
+              ? buildWhatsAppUrl(contactGreeting, hotelWhatsAppDigits)
+              : null;
+
             return (
               <article
                 key={hotel.id}
@@ -728,6 +898,49 @@ export function OwnerDashboard({
                       </dd>
                     </div>
                   </dl>
+
+                  {/* Direct Contact Buttons: Email & WhatsApp */}
+                  <div className="mt-3 grid grid-cols-2 gap-1.5 border-t border-[#2C2C2C]/10 pt-3">
+                    {emailHref ? (
+                      <a
+                        href={emailHref}
+                        className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#C58B6D]/45 bg-[#FFFFFF] px-2.5 py-1.5 text-xs font-semibold text-[#8C5338] transition-colors hover:bg-[#E8A588]/20 whitespace-nowrap"
+                      >
+                        <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{t.ownerSendEmailButton}</span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#2C2C2C]/10 bg-[#F4EFEA] px-2.5 py-1.5 text-xs font-semibold text-[#685F58] opacity-50 whitespace-nowrap"
+                      >
+                        <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{t.ownerSendEmailButton}</span>
+                      </button>
+                    )}
+
+                    {whatsappHref ? (
+                      <a
+                        href={whatsappHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#2E6B47]/35 bg-[#2E6B47]/10 px-2.5 py-1.5 text-xs font-semibold text-[#2E6B47] transition-colors hover:bg-[#2E6B47]/20 whitespace-nowrap"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{t.ownerSendWhatsAppButton}</span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#2C2C2C]/10 bg-[#F4EFEA] px-2.5 py-1.5 text-xs font-semibold text-[#685F58] opacity-50 whitespace-nowrap"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{t.ownerSendWhatsAppButton}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Owner Action Controls: Approve, Renew, Suspend/Reactivate, Delete */}

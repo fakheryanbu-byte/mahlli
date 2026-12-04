@@ -742,12 +742,15 @@ export function HotelScheduleSection({
     : null;
 
   const formattedLastUpdated = lastUpdatedAt
-    ? lastUpdatedAt.toLocaleString(lang === 'ar' ? 'ar-SA' : 'en-US', {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
+    ? lastUpdatedAt.toLocaleString(
+        lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US',
+        {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        }
+      )
     : null;
 
   const getPeriodBadgeLabel = (num: HotelSchedulePeriodNumber) => {

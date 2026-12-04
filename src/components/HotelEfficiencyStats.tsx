@@ -13,16 +13,14 @@ interface HotelEfficiencyStatsProps {
 
 export function HotelEfficiencyStatsBar({
   stats,
-  lang,
   t,
   loading = false,
   compact = false,
   className = '',
 }: HotelEfficiencyStatsProps) {
-  const locale = lang === 'ar' ? 'ar-SA' : 'en-US';
-  const formatCount = (val: number) => val.toLocaleString(locale);
+  const formatCount = (val: number) => val.toLocaleString('en-US');
   const formatAmount = (val: number) =>
-    val.toLocaleString(locale, {
+    val.toLocaleString('en-US', {
       minimumFractionDigits: Number.isInteger(val) ? 0 : 2,
       maximumFractionDigits: 2,
     });

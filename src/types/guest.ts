@@ -2,6 +2,8 @@ export type Language = 'ar' | 'en';
 
 export type AppViewMode = 'guest' | 'hotel' | 'owner';
 
+export type PublicLegalPage = 'privacy' | 'delete-account' | null;
+
 export type HotelStatus = 'pending' | 'approved' | 'suspended';
 
 export interface HotelArchivedEfficiencyStats {

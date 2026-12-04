@@ -367,7 +367,8 @@ export function buildLoyaltyShareMessage(params: {
       `Code: ${params.loyaltyCode}`,
       `Remaining: ${params.remainingUses} of ${params.maxUses} · Open validity`,
       '',
-      'Valid for direct reception bookings only. This loyalty card is reserved for guests who take good care of the unit.',
+      '*Card is void if hotel policies are violated*',
+      '*Not valid for online platform bookings*',
       '',
       `Register now: ${params.shareUrl}`,
     ].join('\n');
@@ -388,7 +389,8 @@ export function buildLoyaltyShareMessage(params: {
     `الكود: ${params.loyaltyCode}`,
     `المتبقي: ${params.remainingUses} من ${params.maxUses} · صلاحية مفتوحة`,
     '',
-    'تنطبق على الحجز المباشر عبر الاستقبال فقط، وبطاقة الولاء لضيوفنا الحريصين على سلامة الوحدة.',
+    '*تُلغى البطاقة في حالة مخالفة سياسات الفندق*',
+    '*لا تُستخدم مع الحجز الإلكتروني من المنصات*',
     '',
     `سجّل الآن: ${params.shareUrl}`,
   ].join('\n');

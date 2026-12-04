@@ -41,11 +41,13 @@ import {
   Search,
   Send,
   Settings,
+  Trash2,
   UserPlus,
   Users,
   XCircle,
 } from 'lucide-react';
 import type { ManagementSubTab } from './HotelManagementHub';
+import { DeleteAccountModal } from './DeleteAccountModal';
 import { HotelEfficiencyStatsBar } from './HotelEfficiencyStats';
 import { computeHotelEfficiencyStats } from '../utils/hotelStats';
 
@@ -240,6 +242,8 @@ export function HotelPortal({
   const [sendingReset, setSendingReset] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
+  const [accountDeletedNotice, setAccountDeletedNotice] = useState(false);
 
   const [hotels, setHotels] = useState<HotelWithPrivate[]>(initialCachedHotels);
   const [loadingHotels, setLoadingHotels] = useState(
@@ -1423,19 +1427,25 @@ export function HotelPortal({
 
   const formatDate = (date: Date | null) => {
     if (!date) return '—';
-    return date.toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
+    return date.toLocaleDateString(
+      lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US',
+      {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      }
+    );
   };
 
   const formatTime = (date: Date | null) => {
     if (!date) return '—';
-    return date.toLocaleTimeString(lang === 'ar' ? 'ar-SA' : 'en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    return date.toLocaleTimeString(
+      lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US',
+      {
+        hour: '2-digit',
+        minute: '2-digit',
+      }
+    );
   };
 
   if (!authReady) {
@@ -1467,6 +1477,19 @@ export function HotelPortal({
             {t.hotelSignInDesc}
           </p>
         </div>
+
+        {accountDeletedNotice && (
+          <div
+            role="status"
+            className="mt-4 flex items-start gap-2.5 rounded-2xl border border-[#2E6B47]/35 bg-[#2E6B47]/10 p-3.5 text-xs text-[#2E6B47]"
+          >
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="m-0 font-bold">{t.deleteAccountSuccessTitle}</p>
+              <p className="mt-0.5 mb-0 text-[#2C2C2C]">{t.deleteAccountSuccessDesc}</p>
+            </div>
+          </div>
+        )}
 
         {/* Mode Toggle: Sign In vs Create Account */}
         <div className="mt-5 grid grid-cols-2 rounded-2xl bg-[#F4EFEA] p-1">
@@ -1637,39 +1660,15 @@ export function HotelPortal({
           </button>
 
           {authMode === 'signin' && (
-            <div className="space-y-3">
-              <div className="text-center">
-                <button
-                  type="button"
-                  disabled={sendingReset}
-                  onClick={handleForgotPassword}
-                  className="inline-flex min-h-[36px] items-center justify-center rounded-lg px-3 text-xs font-semibold text-[#8C5338] hover:underline disabled:opacity-50"
-                >
-                  {sendingReset ? '...' : t.hotelAuthForgotPassword}
-                </button>
-              </div>
-
-              <div className="rounded-2xl border border-[#C58B6D]/35 bg-[#FFFFFF] p-4 text-center">
-                <div className="text-xs font-bold text-[#8C5338]">
-                  {t.hotelAuthDemoCardTitle}
-                </div>
-                <div className="tabular-nums mt-1 text-xs font-semibold text-[#2C2C2C]">
-                  {t.hotelAuthDemoCreds}
-                </div>
-                <button
-                  type="button"
-                  disabled={signingIn}
-                  onClick={() => {
-                    setAuthEmail('1');
-                    setAuthPassword('1');
-                    void signInWithDemoHotelAccount();
-                  }}
-                  className="mt-3 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[#2C2C2C]/15 bg-[#F4EFEA] px-4 py-2 text-xs font-bold text-[#2C2C2C] transition-colors hover:bg-[#E8A588]/25 disabled:opacity-60"
-                >
-                  <KeyRound className="h-3.5 w-3.5 text-[#8C5338]" aria-hidden="true" />
-                  <span>{t.hotelAuthDemoButton}</span>
-                </button>
-              </div>
+            <div className="text-center">
+              <button
+                type="button"
+                disabled={sendingReset}
+                onClick={handleForgotPassword}
+                className="inline-flex min-h-[36px] items-center justify-center rounded-lg px-3 text-xs font-semibold text-[#8C5338] hover:underline disabled:opacity-50"
+              >
+                {sendingReset ? '...' : t.hotelAuthForgotPassword}
+              </button>
             </div>
           )}
         </form>
@@ -1720,14 +1719,24 @@ export function HotelPortal({
         </div>
 
         {!insideManagement && (
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-[#2C2C2C]/15 bg-[#F4EFEA] px-3 py-2 text-xs font-semibold text-[#2C2C2C] hover:bg-[#E8A588]/20"
-          >
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{t.adminSignOutButton}</span>
-          </button>
+          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowDeleteAccountModal(true)}
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-[#9E3B33]/30 bg-[#9E3B33]/8 px-3 py-2 text-xs font-semibold text-[#9E3B33] hover:bg-[#9E3B33]/15"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.deleteAccountTriggerButton}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-[#2C2C2C]/15 bg-[#F4EFEA] px-3 py-2 text-xs font-semibold text-[#2C2C2C] hover:bg-[#E8A588]/20"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.adminSignOutButton}</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -1868,8 +1877,31 @@ export function HotelPortal({
     </section>
   );
 
+  const handleAccountDeleted = () => {
+    if (user?.uid) {
+      cachedOwnerHotelsByUid.delete(user.uid);
+    }
+    setShowDeleteAccountModal(false);
+    setHotels([]);
+    setSelectedHotelId(null);
+    setUnlockedManagement(null);
+    setAccountDeletedNotice(true);
+  };
+
   if (hotels.length === 0 || !activeHotel) {
-    return renderRegistrationForm(false);
+    return (
+      <>
+        {renderRegistrationForm(false)}
+        {showDeleteAccountModal && user && (
+          <DeleteAccountModal
+            t={t}
+            user={user}
+            onClose={() => setShowDeleteAccountModal(false)}
+            onDeleted={handleAccountDeleted}
+          />
+        )}
+      </>
+    );
   }
 
   return (
@@ -1988,6 +2020,15 @@ export function HotelPortal({
 
             <button
               type="button"
+              onClick={() => setShowDeleteAccountModal(true)}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#9E3B33]/30 bg-[#9E3B33]/8 px-3.5 py-2 text-xs font-semibold text-[#9E3B33] hover:bg-[#9E3B33]/15 whitespace-nowrap"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.deleteAccountTriggerButton}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleSignOut}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#2C2C2C]/15 bg-[#F4EFEA] px-3.5 py-2 text-xs font-semibold text-[#2C2C2C] hover:bg-[#E8A588]/20 whitespace-nowrap"
             >
@@ -1997,6 +2038,15 @@ export function HotelPortal({
           </div>
         </div>
       </section>
+
+      {showDeleteAccountModal && user && (
+        <DeleteAccountModal
+          t={t}
+          user={user}
+          onClose={() => setShowDeleteAccountModal(false)}
+          onDeleted={handleAccountDeleted}
+        />
+      )}
 
       {/* Regulatory Compliance Red Warning Banner */}
       <div

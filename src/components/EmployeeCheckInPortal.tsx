@@ -613,12 +613,18 @@ export function EmployeeCheckInPortal({
               <div className="rounded-2xl border border-[#2C2C2C]/10 bg-[#FFFFFF] p-3.5 text-xs">
                 <div className="text-[#685F58]">{t.attCurrentDateTimeLabel}</div>
                 <div className="ltr-field tabular-nums mt-0.5 text-sm font-bold text-[#2C2C2C]">
-                  {nowClock.toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-GB')} ·{' '}
-                  {nowClock.toLocaleTimeString(lang === 'ar' ? 'ar-SA' : 'en-GB', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    second: '2-digit',
-                  })}
+                  {nowClock.toLocaleDateString(
+                    lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB'
+                  )}{' '}
+                  ·{' '}
+                  {nowClock.toLocaleTimeString(
+                    lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB',
+                    {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                    }
+                  )}
                 </div>
               </div>
 

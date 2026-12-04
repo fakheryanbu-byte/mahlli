@@ -1185,6 +1185,56 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DeletionRequest": {
+      "title": "External Account & Data Deletion Request",
+      "description": "Publicly submittable, admin-managed deletion request submitted from the external /delete-account web URL (Google Play / App Store compliance).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique deletion request ID.",
+          "minLength": 8,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "requesterType": {
+          "type": "string",
+          "enum": ["hotel_account", "guest_data"],
+          "description": "Whether the requester is asking to delete a hotel account or guest check-in data."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "hotelName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "completed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "requesterType", "email", "phone", "hotelName", "details", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -1227,6 +1277,10 @@
     "/loyalty_cards/{cardCode}": {
       "schema": "LoyaltyCard",
       "description": "Reception-only guest loyalty cards (3 uses, open validity, 10% below previous guest stay price)."
+    },
+    "/deletion_requests/{requestId}": {
+      "schema": "DeletionRequest",
+      "description": "External web deletion requests submitted via /delete-account for Google Play & App Store compliance."
     },
     "/admins/{adminUid}": {
       "schema": "AdminUser",

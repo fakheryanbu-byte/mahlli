@@ -204,7 +204,14 @@ service cloud.firestore {
             ]))
         );
 
-      allow delete: if isAdmin() && hotelId is string && hotelId.size() >= 2 && hotelId.size() <= 128 && hotelId.matches('^[a-zA-Z0-9_-]+$');
+      allow delete: if hotelId is string
+        && hotelId.size() >= 2
+        && hotelId.size() <= 128
+        && hotelId.matches('^[a-zA-Z0-9_-]+$')
+        && (
+          isAdmin()
+          || (isSignedIn() && resource.data.ownerUid == request.auth.uid && hotelId != 'demo_hotel_1')
+        );
 
       match /private/{docId} {
         allow get: if isSignedIn()
@@ -252,7 +259,11 @@ service cloud.firestore {
               && (get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerUid == request.auth.uid || isAdmin()))
           );
 
-        allow delete: if isAdmin() && (docId == 'info' || docId == 'management');
+        allow delete: if (docId == 'info' || docId == 'management')
+          && (
+            isAdmin()
+            || (isSignedIn() && resource.data.ownerUid == request.auth.uid && hotelId != 'demo_hotel_1')
+          );
       }
 
       function isHotelOwner() {
@@ -525,7 +536,12 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time
           && isValidHotelEmployee(request.resource.data, employeeId);
 
-        allow delete: if isHotelOwner() || isAdmin();
+        allow delete: if isHotelOwner()
+          || isAdmin()
+          || (isSignedIn()
+            && resource.data.ownerUid == request.auth.uid
+            && hotelId != 'demo_hotel_1'
+            && !exists(/databases/$(database)/documents/hotels/$(hotelId)));
       }
 
       match /schedules/{scheduleId} {
@@ -583,8 +599,15 @@ service cloud.firestore {
               && isValidEmployeeWeekSchedule(request.resource.data, scheduleId))
           );
 
-        allow delete: if (isHotelOwner() || isAdmin())
-          && (!('status' in resource.data) || resource.data.status != 'approved');
+        allow delete: if (
+            (isHotelOwner() || isAdmin())
+            && (!('status' in resource.data) || resource.data.status != 'approved')
+          )
+          || (
+            isSignedIn()
+            && (isAdmin() || (resource.data.ownerUid == request.auth.uid && hotelId != 'demo_hotel_1'))
+            && !exists(/databases/$(database)/documents/hotels/$(hotelId))
+          );
       }
 
       match /attendance/{recordId} {
@@ -612,7 +635,12 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time
           && isValidEmployeeAttendance(request.resource.data, recordId);
 
-        allow delete: if isHotelOwner() || isAdmin();
+        allow delete: if isHotelOwner()
+          || isAdmin()
+          || (isSignedIn()
+            && resource.data.ownerUid == request.auth.uid
+            && hotelId != 'demo_hotel_1'
+            && !exists(/databases/$(database)/documents/hotels/$(hotelId)));
       }
 
       match /leave_requests/{requestId} {
@@ -664,7 +692,12 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt', 'updatedAt']))
           );
 
-        allow delete: if isHotelOwner() || isAdmin();
+        allow delete: if isHotelOwner()
+          || isAdmin()
+          || (isSignedIn()
+            && resource.data.ownerUid == request.auth.uid
+            && hotelId != 'demo_hotel_1'
+            && !exists(/databases/$(database)/documents/hotels/$(hotelId)));
       }
 
       match /shift_reports/{reportId} {
@@ -679,9 +712,11 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && request.resource.data.updatedAt == request.time;
 
-        // Immutable once submitted: reports cannot be edited or deleted after sending.
+        // Immutable once submitted while the hotel exists; purgeable only after the owning hotel account is deleted.
         allow update: if false;
-        allow delete: if false;
+        allow delete: if isSignedIn()
+          && (isAdmin() || (resource.data.ownerUid == request.auth.uid && hotelId != 'demo_hotel_1'))
+          && !exists(/databases/$(database)/documents/hotels/$(hotelId));
       }
     }
 
@@ -791,15 +826,29 @@ service cloud.firestore {
         && sessionId.size() <= 128
         && sessionId.matches('^[a-zA-Z0-9_-]+$')
         && (
-          (resource.data.hotelOwnerUid == request.auth.uid
-            && resource.data.hotelId is string
+          (
+            (
+              (resource.data.hotelOwnerUid == request.auth.uid
+                && resource.data.hotelId is string
+                && resource.data.hotelId.size() >= 2
+                && resource.data.hotelId.size() <= 128
+                && exists(/databases/$(database)/documents/hotels/$(resource.data.hotelId))
+                && get(/databases/$(database)/documents/hotels/$(resource.data.hotelId)).data.ownerUid == request.auth.uid)
+              || isAdmin()
+            )
+            && !isCheckinSessionProtectedByLoyalty(resource.data)
+          )
+          || (
+            resource.data.hotelId is string
             && resource.data.hotelId.size() >= 2
             && resource.data.hotelId.size() <= 128
-            && exists(/databases/$(database)/documents/hotels/$(resource.data.hotelId))
-            && get(/databases/$(database)/documents/hotels/$(resource.data.hotelId)).data.ownerUid == request.auth.uid)
-          || isAdmin()
-        )
-        && !isCheckinSessionProtectedByLoyalty(resource.data);
+            && !exists(/databases/$(database)/documents/hotels/$(resource.data.hotelId))
+            && (
+              isAdmin()
+              || (resource.data.hotelOwnerUid == request.auth.uid && resource.data.hotelId != 'demo_hotel_1')
+            )
+          )
+        );
     }
 
     function isValidHotelScheduleDocId(scheduleId) {
@@ -910,7 +959,11 @@ service cloud.firestore {
         && isValidHotelScheduleDocId(scheduleId)
         && (
           (resource.data.ownerUid == request.auth.uid
+            && exists(/databases/$(database)/documents/hotels/$(resource.data.hotelId))
             && get(/databases/$(database)/documents/hotels/$(resource.data.hotelId)).data.ownerUid == request.auth.uid)
+          || (resource.data.ownerUid == request.auth.uid
+            && resource.data.hotelId != 'demo_hotel_1'
+            && !exists(/databases/$(database)/documents/hotels/$(resource.data.hotelId)))
           || isAdmin()
         );
     }
@@ -929,7 +982,14 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/hotels/$(request.resource.data.hotelId)).data.ownerUid == request.auth.uid;
 
       allow update: if false;
-      allow delete: if isAdmin() && isValidEmailHash(emailHash);
+      allow delete: if isValidEmailHash(emailHash)
+        && (
+          isAdmin()
+          || (isSignedIn()
+            && resource.data.ownerUid == request.auth.uid
+            && resource.data.hotelId != 'demo_hotel_1'
+            && !existsAfter(/databases/$(database)/documents/hotels/$(resource.data.hotelId)))
+        );
     }
 
     function isValidLoyaltyCard(data, cardCode) {
@@ -1000,13 +1060,59 @@ service cloud.firestore {
 
       allow delete: if isSignedIn()
         && isValidLoyaltyCode(cardCode)
-        && isLoyaltyCardDeletable(resource.data)
         && (
-          (resource.data.ownerUid == request.auth.uid
-            && exists(/databases/$(database)/documents/hotels/$(resource.data.hotelId))
-            && get(/databases/$(database)/documents/hotels/$(resource.data.hotelId)).data.ownerUid == request.auth.uid)
-          || isAdmin()
+          (
+            isLoyaltyCardDeletable(resource.data)
+            && (
+              (resource.data.ownerUid == request.auth.uid
+                && exists(/databases/$(database)/documents/hotels/$(resource.data.hotelId))
+                && get(/databases/$(database)/documents/hotels/$(resource.data.hotelId)).data.ownerUid == request.auth.uid)
+              || isAdmin()
+            )
+          )
+          || (
+            !exists(/databases/$(database)/documents/hotels/$(resource.data.hotelId))
+            && (
+              isAdmin()
+              || (resource.data.ownerUid == request.auth.uid && resource.data.hotelId != 'demo_hotel_1')
+            )
+          )
         );
+    }
+
+    function isValidDeletionRequest(data, requestId) {
+      return requestId is string
+        && requestId.size() >= 8
+        && requestId.size() <= 128
+        && requestId.matches('^[a-zA-Z0-9_-]+$')
+        && data.keys().hasAll([
+          'id', 'requesterType', 'email', 'phone', 'hotelName', 'details', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'requesterType', 'email', 'phone', 'hotelName', 'details', 'status', 'createdAt'
+        ])
+        && data.id == requestId
+        && data.requesterType in ['hotel_account', 'guest_data']
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
+        && data.phone is string && data.phone.size() <= 30
+        && data.hotelName is string && data.hotelName.size() <= 150
+        && data.details is string && data.details.size() <= 1000
+        && data.status == 'pending';
+    }
+
+    match /deletion_requests/{requestId} {
+      // External Google Play / App Store web deletion request intake (write-only for public; read/manage strictly for app admin).
+      allow get, list: if isAdmin();
+      allow create: if isValidDeletionRequest(request.resource.data, requestId)
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.requesterType == resource.data.requesterType
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.status in ['pending', 'completed']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt']);
+      allow delete: if isAdmin();
     }
 
     match /admins/{adminUid} {

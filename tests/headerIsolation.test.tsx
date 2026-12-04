@@ -19,7 +19,7 @@ describe('HeaderBar view isolation', () => {
       />
     );
 
-    expect(t.appTitle).toBe('مهلي');
+    expect(t.appTitle).toBe('أُقي');
     expect(html).toContain(t.appTitle);
     expect(html).toContain(t.navHotelsPortal);
     expect(html).not.toContain(t.navGuestPrep);

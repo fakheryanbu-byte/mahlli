@@ -145,7 +145,8 @@ describe('loyaltyRules — Reception-Only Progressive Loyalty Card', () => {
     expect(arMsg).toContain('• الثالثة: 292 ر.س لليلة');
     expect(arMsg).toContain('الكود: ML-7K4P9Q');
     expect(arMsg).toContain('المتبقي: 3 من 3 · صلاحية مفتوحة');
-    expect(arMsg).toContain('تنطبق على الحجز المباشر عبر الاستقبال فقط، وبطاقة الولاء لضيوفنا الحريصين على سلامة الوحدة.');
+    expect(arMsg).toContain('*تُلغى البطاقة في حالة مخالفة سياسات الفندق*');
+    expect(arMsg).toContain('*لا تُستخدم مع الحجز الإلكتروني من المنصات*');
     expect(arMsg).toContain(`سجّل الآن: ${url}`);
 
     const enMsg = buildLoyaltyShareMessage({
@@ -162,7 +163,8 @@ describe('loyaltyRules — Reception-Only Progressive Loyalty Card', () => {
     expect(enMsg).toContain('• 2nd stay: 324 SAR / night');
     expect(enMsg).toContain('• 3rd stay: 292 SAR / night');
     expect(enMsg).toContain('Open validity');
-    expect(enMsg).toContain('take good care of the unit');
+    expect(enMsg).toContain('*Card is void if hotel policies are violated*');
+    expect(enMsg).toContain('*Not valid for online platform bookings*');
   });
 
   it('identifies active loyalty entitlements vs exhausted or revoked cards accurately', () => {

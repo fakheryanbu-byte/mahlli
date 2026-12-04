@@ -174,10 +174,13 @@ export function formatPeriodRangeLabel(
     const year = Number(periodStartKey.slice(0, 4));
     const monthIdx = Number(periodStartKey.slice(5, 7)) - 1;
     const d = new Date(year, monthIdx, 1);
-    const monthTitle = d.toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US', {
-      month: 'long',
-      year: 'numeric',
-    });
+    const monthTitle = d.toLocaleDateString(
+      lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US',
+      {
+        month: 'long',
+        year: 'numeric',
+      }
+    );
     return `${monthTitle} (${periodStartKey} – ${periodEndKey})`;
   }
   return `${periodStartKey} – ${periodEndKey}`;

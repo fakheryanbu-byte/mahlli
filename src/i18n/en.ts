@@ -1,7 +1,7 @@
 import type { TranslationKeys } from './ar';
 
 export const en: TranslationKeys = {
-  appTitle: 'Mahli',
+  appTitle: 'Oqi',
   appSubtitle: 'Prepare your check-in details and send them directly via WhatsApp or to a hotel reception portal',
   langToggle: 'العربية',
   clearMyData: 'Clear my data',
@@ -434,6 +434,10 @@ export const en: TranslationKeys = {
   ownerSuspendButton: 'Suspend',
   ownerReactivateButton: 'Activate',
   ownerDeleteButton: 'Delete',
+  ownerSendEmailButton: 'Send Email',
+  ownerSendWhatsAppButton: 'Send WhatsApp',
+  ownerEmailSubjectPrefix: 'Oqi Platform',
+  ownerContactGreeting: 'Hello',
   ownerConfirmDelete: 'Confirm delete',
   ownerCancelDelete: 'Cancel',
   ownerEmptyHotels: 'No hotels match the current search or filter.',
@@ -1066,4 +1070,96 @@ export const en: TranslationKeys = {
   hotelLoyaltyRevokingBtn: 'Cancelling...',
   hotelLoyaltyRevokedBadge: 'Loyalty Card Cancelled',
   hotelLoyaltyRevokeHint: 'Use when a guest checks out early or requests a refund',
+
+  // App Store & Google Play Compliance: Account Deletion & Privacy Policy
+  footerPrivacyPolicyLink: 'Privacy Policy',
+  footerDeleteAccountLink: 'Delete Account & Data',
+  legalBackToAppButton: 'Back to App',
+  deleteAccountTriggerButton: 'Delete Account',
+  deleteAccountModalTitle: 'Delete Account Permanently',
+  deleteAccountModalSubtitle:
+    'This action permanently deletes your account and all associated hotel data and cannot be undone (this is permanent deletion, not temporary deactivation).',
+  deleteAccountScopeTitle: 'Data permanently deleted immediately:',
+  deleteAccountScopeHotel: 'Hotel profile, private contact details, and management login settings.',
+  deleteAccountScopeStaff: 'Employee roster, shift schedules, attendance logs, leave requests, and shift reports.',
+  deleteAccountScopeGuests: 'Guest check-in sessions and loyalty cards associated with the hotel.',
+  deleteAccountScopeAuth: 'Your authentication account and reserved email address.',
+  deleteAccountPasswordLabel: 'Enter your account password to confirm',
+  deleteAccountPasswordPlaceholder: 'Current password',
+  deleteAccountGoogleReauthHint:
+    'When you confirm deletion, a Google sign-in window will open to verify your identity before permanent deletion.',
+  deleteAccountConfirmCheckbox:
+    'I understand that deleting my account and all associated data is permanent and cannot be undone.',
+  deleteAccountConfirmButton: 'Delete Account Permanently',
+  deleteAccountDeletingButton: 'Deleting account and data...',
+  deleteAccountCancelButton: 'Cancel',
+  deleteAccountDemoProtectedErr:
+    'This shared preview demo account cannot be deleted. You can test permanent account deletion on any registered hotel account.',
+  deleteAccountPasswordRequiredErr: 'Please enter your current password to verify your identity.',
+  deleteAccountConfirmRequiredErr: 'Please check the confirmation box before proceeding.',
+  deleteAccountSuccessTitle: 'Account & All Data Permanently Deleted',
+  deleteAccountSuccessDesc:
+    'Your account and all associated records have been permanently removed from our systems.',
+
+  // External Delete Account Web Page (/delete-account)
+  deleteWebPageTitle: 'Delete Account & Data — Oqi',
+  deleteWebPageSubtitle:
+    'Permanently delete your hotel account and all associated data directly from the web (even after uninstalling the app), or submit a guest data deletion request.',
+  deleteWebDeveloperLabel: 'Developer / Operator:',
+  deleteWebSupportLabel: 'Support & Privacy Email:',
+  deleteWebInstantTab: 'Instant Account Deletion (Hotels)',
+  deleteWebRequestTab: 'Data Deletion Request (Guests / Recovery)',
+  deleteWebInstantSignedInNote: 'Currently signed in as:',
+  deleteWebInstantEmailLabel: 'Account Email Address',
+  deleteWebInstantEmailPlaceholder: 'hotel@example.com',
+  deleteWebInstantDesc:
+    'Enter your account email and password to verify your identity and permanently delete your account and all associated records immediately.',
+  deleteWebRequestDesc:
+    'If you are a guest requesting deletion of your check-in details, or a hotel owner unable to sign in, submit your request here and we will process it within 7 business days.',
+  deleteWebRequesterTypeLabel: 'Request Type',
+  deleteWebRequesterGuest: 'Delete Guest Check-In Data',
+  deleteWebRequesterHotel: 'Delete Hotel Account (Unable to Sign In)',
+  deleteWebRequestEmailLabel: 'Contact or Account Email',
+  deleteWebRequestPhoneLabel: 'Mobile Number (Optional)',
+  deleteWebRequestHotelNameLabel: 'Hotel Name (Optional)',
+  deleteWebRequestDetailsLabel: 'Additional Details (Optional)',
+  deleteWebRequestDetailsPlaceholder: 'e.g., check-in date or details to help us locate and remove your record.',
+  deleteWebRequestSubmitBtn: 'Submit Deletion Request',
+  deleteWebRequestSubmittingBtn: 'Submitting request...',
+  deleteWebRequestSuccessTitle: 'Data Deletion Request Received',
+  deleteWebRequestSuccessDesc:
+    'We will review and complete permanent deletion within 7 business days and send confirmation to your email.',
+  deleteWebRequestRefLabel: 'Reference ID:',
+  deleteWebDirectEmailHint: 'Or contact us directly via email:',
+  deleteWebDisclosureTitle: 'Data Deleted & Retention Policy',
+  deleteWebDisclosureColData: 'Data Category',
+  deleteWebDisclosureColAction: 'Action Upon Deletion',
+  deleteWebDisclosureColRetention: 'Retention Period',
+  deleteWebDisclosureRow1Data: 'Hotel account, authentication, and private contact info',
+  deleteWebDisclosureRow1Action: 'Permanently deleted & email released',
+  deleteWebDisclosureRow1Retention: '0 days (immediate)',
+  deleteWebDisclosureRow2Data: 'Staff profiles, schedules, attendance, leaves & shift reports',
+  deleteWebDisclosureRow2Action: 'Permanently deleted',
+  deleteWebDisclosureRow2Retention: '0 days (immediate)',
+  deleteWebDisclosureRow3Data: 'Guest check-in sessions & associated loyalty cards',
+  deleteWebDisclosureRow3Action: 'Permanently deleted',
+  deleteWebDisclosureRow3Retention: '0 days (immediate)',
+  deleteWebDisclosureRow4Data: 'ID / Passport / Iqama document photos',
+  deleteWebDisclosureRow4Action: 'Never stored (transient text extraction only)',
+  deleteWebDisclosureRow4Retention: 'Not stored',
+  deleteWebDisclosureRow5Data: 'Manual deletion requests submitted via web form',
+  deleteWebDisclosureRow5Action: 'Processed and removed upon completion',
+  deleteWebDisclosureRow5Retention: 'Up to 7 business days',
+
+  // Owner Dashboard: External Deletion Requests Panel
+  ownerDeletionRequestsBtn: 'Data Deletion Requests',
+  ownerDeletionRequestsTitle: 'Incoming Account & Data Deletion Requests',
+  ownerDeletionRequestsEmpty: 'No pending data deletion requests.',
+  ownerDeletionRequestMarkDone: 'Mark Completed',
+  ownerDeletionRequestStatusPending: 'Pending',
+  ownerDeletionRequestStatusDone: 'Completed',
+
+  // Privacy Policy Page (/privacy)
+  privacyPageTitle: 'Privacy Policy — Oqi',
+  privacyPageUpdatedLabel: 'Last updated: April 2026',
 };

@@ -485,7 +485,9 @@ export async function exportMonthlyAttendanceToPdf({
     ctx.textAlign = isRtl ? 'right' : 'left';
     ctx.fillStyle = '#685F58';
     ctx.font = `400 16px ${fontFamily}`;
-    const generatedText = new Date().toLocaleString(isRtl ? 'ar-SA' : 'en-US');
+    const generatedText = new Date().toLocaleString(
+      isRtl ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US'
+    );
     ctx.fillText(generatedText, titleX, height - 38);
 
     const jpegBytes = await canvasToJpegBytes(canvas);
@@ -876,7 +878,9 @@ export async function exportLeaveBalancesToPdf({
     ctx.textAlign = isRtl ? 'right' : 'left';
     ctx.fillStyle = '#685F58';
     ctx.font = `400 16px ${fontFamily}`;
-    const generatedText = new Date().toLocaleString(isRtl ? 'ar-SA' : 'en-US');
+    const generatedText = new Date().toLocaleString(
+      isRtl ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US'
+    );
     ctx.fillText(generatedText, titleX, height - 38);
 
     const jpegBytes = await canvasToJpegBytes(canvas);

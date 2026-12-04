@@ -288,7 +288,7 @@ export function ShiftReportsHistorySection({
                           <span>
                             {' · '}
                             {report.createdAt.toLocaleTimeString(
-                              lang === 'ar' ? 'ar-SA' : 'en-US',
+                              lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US',
                               { hour: '2-digit', minute: '2-digit' }
                             )}
                           </span>

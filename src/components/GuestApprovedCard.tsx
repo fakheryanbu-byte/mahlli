@@ -179,7 +179,7 @@ export function GuestApprovedCard({
   let formattedStampDate = '';
   try {
     formattedStampDate = stampDateObj.toLocaleDateString(
-      lang === 'ar' ? 'ar-SA' : 'en-US',
+      lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US',
       {
         year: 'numeric',
         month: 'short',

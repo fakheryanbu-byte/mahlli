@@ -29,6 +29,7 @@ import type {
   Language,
   LockedFormFields,
   LoyaltyCardRecord,
+  PublicLegalPage,
   VisitPurposeId,
 } from './types/guest';
 import {
@@ -79,6 +80,16 @@ const HotelPortal = lazy(() =>
 const OwnerPortalSection = lazy(() =>
   loadOwnerPortalModule().then((m) => ({ default: m.OwnerPortalSection }))
 );
+const PrivacyPolicyPage = lazy(() =>
+  import('./components/PrivacyPolicyPage').then((m) => ({
+    default: m.PrivacyPolicyPage,
+  }))
+);
+const DeleteAccountWebPage = lazy(() =>
+  import('./components/DeleteAccountWebPage').then((m) => ({
+    default: m.DeleteAccountWebPage,
+  }))
+);
 
 let checkinSessionsModulePromise: Promise<typeof import('./services/checkinSessions')> | null =
   null;
@@ -101,21 +112,46 @@ function readUrlState(): {
   viewMode: AppViewMode;
   qrHotelId: string | null;
   loyaltyCode: string;
+  legalPage: PublicLegalPage;
 } {
   if (typeof window === 'undefined') {
-    return { viewMode: 'guest', qrHotelId: null, loyaltyCode: '' };
+    return { viewMode: 'guest', qrHotelId: null, loyaltyCode: '', legalPage: null };
   }
+  const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
   const params = new URLSearchParams(window.location.search);
+  const pageParam = params.get('page')?.trim().toLowerCase();
+
+  if (pathname === '/privacy' || pageParam === 'privacy') {
+    return { viewMode: 'guest', qrHotelId: null, loyaltyCode: '', legalPage: 'privacy' };
+  }
+  if (
+    pathname === '/delete-account' ||
+    pageParam === 'delete-account' ||
+    pageParam === 'delete'
+  ) {
+    return {
+      viewMode: 'guest',
+      qrHotelId: null,
+      loyaltyCode: '',
+      legalPage: 'delete-account',
+    };
+  }
+
   const hotelParam = params.get('hotel')?.trim() || null;
   const loyaltyParam = normalizeLoyaltyCode(params.get('loyalty'));
   if (hotelParam) {
-    return { viewMode: 'guest', qrHotelId: hotelParam, loyaltyCode: loyaltyParam };
+    return {
+      viewMode: 'guest',
+      qrHotelId: hotelParam,
+      loyaltyCode: loyaltyParam,
+      legalPage: null,
+    };
   }
   const viewParam = params.get('view');
   if (viewParam === 'hotel' || viewParam === 'owner') {
-    return { viewMode: viewParam, qrHotelId: null, loyaltyCode: '' };
+    return { viewMode: viewParam, qrHotelId: null, loyaltyCode: '', legalPage: null };
   }
-  return { viewMode: 'guest', qrHotelId: null, loyaltyCode: '' };
+  return { viewMode: 'guest', qrHotelId: null, loyaltyCode: '', legalPage: null };
 }
 
 function getSessionStorageKey(hotelId: string): string {
@@ -141,6 +177,7 @@ export default function App() {
 
   const [viewMode, setViewMode] = useState<AppViewMode>(initialUrlState.viewMode);
   const [qrHotelId, setQrHotelId] = useState<string | null>(initialUrlState.qrHotelId);
+  const [legalPage, setLegalPage] = useState<PublicLegalPage>(initialUrlState.legalPage);
 
   // Hotel QR mode state
   const [qrHotel, setQrHotel] = useState<HotelRecord | null>(initialUsableCachedHotel);
@@ -209,7 +246,7 @@ export default function App() {
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     }
-  }, [viewMode, qrHotelId, activeSessionId, activeSession?.status]);
+  }, [viewMode, qrHotelId, legalPage, activeSessionId, activeSession?.status]);
 
   // Listen to browser back/forward navigation
   useEffect(() => {
@@ -217,6 +254,7 @@ export default function App() {
       const next = readUrlState();
       setQrHotelId(next.qrHotelId);
       setViewMode(next.viewMode);
+      setLegalPage(next.legalPage);
       setLoyaltyCodeInput(next.loyaltyCode);
       setValidatedLoyaltyCard(null);
       setLoyaltyError(null);
@@ -543,8 +581,11 @@ export default function App() {
     }
     setQrHotelId(nextHotelId);
     setViewMode(nextView);
+    setLegalPage(null);
 
     const url = new URL(window.location.href);
+    url.pathname = '/';
+    url.searchParams.delete('page');
     url.searchParams.delete('hotel');
     url.searchParams.delete('loyalty');
     url.searchParams.delete('view');
@@ -555,6 +596,20 @@ export default function App() {
     } else if (nextView !== 'guest') {
       url.searchParams.set('view', nextView);
     }
+    window.history.pushState({}, '', `${url.pathname}${url.search}`);
+  };
+
+  const navigateToLegalPage = (page: PublicLegalPage) => {
+    setLegalPage(page);
+    setQrHotelId(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('page');
+    url.searchParams.delete('hotel');
+    url.searchParams.delete('loyalty');
+    url.searchParams.delete('view');
+    url.searchParams.delete('tab');
+    url.searchParams.delete('subtab');
+    url.pathname = page ? `/${page}` : '/';
     window.history.pushState({}, '', `${url.pathname}${url.search}`);
   };
 
@@ -1307,7 +1362,25 @@ export default function App() {
       />
 
       <main className="mx-auto w-full max-w-6xl overflow-x-clip px-3.5 pb-16 pt-4 sm:px-6 sm:pt-8">
-        {viewMode === 'hotel' && !isQrGuestMode ? (
+        {legalPage === 'privacy' ? (
+          <Suspense fallback={sectionLoadingFallback}>
+            <PrivacyPolicyPage
+              lang={lang}
+              t={t}
+              onBackToApp={() => navigateTo('guest', null)}
+              onOpenDeleteAccount={() => navigateToLegalPage('delete-account')}
+            />
+          </Suspense>
+        ) : legalPage === 'delete-account' ? (
+          <Suspense fallback={sectionLoadingFallback}>
+            <DeleteAccountWebPage
+              lang={lang}
+              t={t}
+              onBackToApp={() => navigateTo('guest', null)}
+              onOpenPrivacyPolicy={() => navigateToLegalPage('privacy')}
+            />
+          </Suspense>
+        ) : viewMode === 'hotel' && !isQrGuestMode ? (
           <Suspense fallback={sectionLoadingFallback}>
             <HotelPortal
               lang={lang}
@@ -1322,6 +1395,34 @@ export default function App() {
         ) : (
           renderGuestContent()
         )}
+
+        <footer className="mt-10 border-t border-[#2C2C2C]/10 pt-4 text-center text-xs text-[#685F58] print:hidden">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+            <a
+              href="/privacy"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToLegalPage('privacy');
+              }}
+              className="font-medium text-[#685F58] transition-colors hover:text-[#8C5338] hover:underline"
+            >
+              {t.footerPrivacyPolicyLink}
+            </a>
+            <span aria-hidden="true" className="text-[#2C2C2C]/25">
+              ·
+            </span>
+            <a
+              href="/delete-account"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToLegalPage('delete-account');
+              }}
+              className="font-medium text-[#685F58] transition-colors hover:text-[#9E3B33] hover:underline"
+            >
+              {t.footerDeleteAccountLink}
+            </a>
+          </div>
+        </footer>
       </main>
     </div>
   );
