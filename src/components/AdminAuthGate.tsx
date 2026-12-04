@@ -272,11 +272,11 @@ export function AdminAuthGate({ t, children }: AdminAuthGateProps) {
               {t.hotelAuthPasswordLabel}
               <span className="ms-1 text-[#8C5338]">{t.requiredMark}</span>
             </label>
-            <div className="relative">
+            <div className="flex min-h-[48px] w-full items-stretch overflow-hidden rounded-xl border border-[#2C2C2C]/15 bg-[#FFFFFF] focus-within:ring-2 focus-within:ring-[#C58B6D]">
               <input
                 id="admin-auth-password"
                 type={showPassword ? 'text' : 'password'}
-                dir="ltr"
+                dir="auto"
                 autoComplete="current-password"
                 value={authPassword}
                 onChange={(e) => {
@@ -284,13 +284,13 @@ export function AdminAuthGate({ t, children }: AdminAuthGateProps) {
                   setAuthError(null);
                 }}
                 placeholder={t.hotelAuthPasswordPlaceholder}
-                className="ltr-field min-h-[48px] w-full rounded-xl border border-[#2C2C2C]/15 bg-[#FFFFFF] pe-16 ps-3.5 py-2.5 text-sm text-[#2C2C2C] focus:outline-none focus:ring-2 focus:ring-[#C58B6D]"
+                className="min-w-0 flex-1 bg-transparent px-3.5 py-2.5 text-sm leading-normal text-[#2C2C2C] placeholder:text-[#685F58]/75 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? t.passwordHideBtn : t.passwordShowBtn}
-                className="absolute inset-y-0 end-0 flex items-center justify-center px-3 text-xs font-semibold text-[#685F58] hover:text-[#2C2C2C]"
+                className="inline-flex shrink-0 items-center justify-center gap-1 border-s border-[#2C2C2C]/10 bg-[#FAF7F2]/60 px-3.5 text-xs font-semibold text-[#685F58] transition-colors hover:bg-[#F4EFEA] hover:text-[#2C2C2C] whitespace-nowrap"
               >
                 {showPassword ? (
                   <EyeOff className="h-4 w-4" aria-hidden="true" />

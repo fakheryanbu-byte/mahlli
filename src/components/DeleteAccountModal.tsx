@@ -156,11 +156,11 @@ export function DeleteAccountModal({
                   >
                     {t.deleteAccountPasswordLabel}
                   </label>
-                  <div className="relative">
+                  <div className="flex min-h-[44px] w-full items-stretch overflow-hidden rounded-xl border border-[#2C2C2C]/15 bg-[#FFFFFF] focus-within:ring-2 focus-within:ring-[#9E3B33]">
                     <input
                       id="delete-account-password"
                       type={showPassword ? 'text' : 'password'}
-                      dir="ltr"
+                      dir="auto"
                       autoComplete="current-password"
                       value={password}
                       onChange={(e) => {
@@ -168,19 +168,20 @@ export function DeleteAccountModal({
                         setError(null);
                       }}
                       placeholder={t.deleteAccountPasswordPlaceholder}
-                      className="ltr-field min-h-[44px] w-full rounded-xl border border-[#2C2C2C]/15 bg-[#FFFFFF] pe-11 ps-3.5 py-2 text-sm text-[#2C2C2C] focus:outline-none focus:ring-2 focus:ring-[#9E3B33]"
+                      className="min-w-0 flex-1 bg-transparent px-3.5 py-2 text-sm leading-normal text-[#2C2C2C] placeholder:text-[#685F58]/75 focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? t.passwordHideBtn : t.passwordShowBtn}
-                      className="absolute end-2 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#685F58] hover:text-[#2C2C2C]"
+                      className="inline-flex shrink-0 items-center justify-center gap-1 border-s border-[#2C2C2C]/10 bg-[#FAF7F2]/60 px-3 text-xs font-semibold text-[#685F58] transition-colors hover:bg-[#F4EFEA] hover:text-[#2C2C2C] whitespace-nowrap"
                     >
                       {showPassword ? (
                         <EyeOff className="h-4 w-4" aria-hidden="true" />
                       ) : (
                         <Eye className="h-4 w-4" aria-hidden="true" />
                       )}
+                      <span>{showPassword ? t.passwordHideBtn : t.passwordShowBtn}</span>
                     </button>
                   </div>
                 </div>
