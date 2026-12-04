@@ -309,3 +309,30 @@ export function groupEfficiencyStatsByHotel(
   }
   return result;
 }
+
+/**
+ * Sums efficiency statistics across multiple hotels (e.g. for the App Owner Dashboard aggregate row).
+ */
+export function sumEfficiencyStats(
+  statsList: readonly HotelEfficiencyStats[]
+): HotelEfficiencyStats {
+  let loyaltyUsesCount = 0;
+  let appUsesCount = 0;
+  let guestsCount = 0;
+  let loyaltyTotalAmount = 0;
+
+  for (const item of statsList) {
+    loyaltyUsesCount += sanitizeNonNegativeInt(item.loyaltyUsesCount);
+    appUsesCount += sanitizeNonNegativeInt(item.appUsesCount);
+    guestsCount += sanitizeNonNegativeInt(item.guestsCount);
+    loyaltyTotalAmount += sanitizeNonNegativeAmount(item.loyaltyTotalAmount);
+  }
+
+  return {
+    loyaltyUsesCount,
+    appUsesCount,
+    guestsCount,
+    loyaltyTotalAmount: Math.round(loyaltyTotalAmount * 100) / 100,
+  };
+}
+

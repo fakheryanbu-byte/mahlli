@@ -5,9 +5,20 @@ type VercelRequest = IncomingMessage & {
   body?: unknown;
 };
 
+const MAX_BODY_BYTES = 8 * 1024;
+
+class PayloadTooLargeError extends Error {
+  constructor() {
+    super('Payload too large');
+  }
+}
+
 async function readJsonBody(req: VercelRequest): Promise<unknown> {
   if (req.body !== undefined) {
     if (typeof req.body === 'string') {
+      if (Buffer.byteLength(req.body, 'utf8') > MAX_BODY_BYTES) {
+        throw new PayloadTooLargeError();
+      }
       try {
         return JSON.parse(req.body);
       } catch {
@@ -18,8 +29,14 @@ async function readJsonBody(req: VercelRequest): Promise<unknown> {
   }
 
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
   for await (const chunk of req) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    totalBytes += buf.length;
+    if (totalBytes > MAX_BODY_BYTES) {
+      throw new PayloadTooLargeError();
+    }
+    chunks.push(buf);
   }
   const raw = Buffer.concat(chunks).toString('utf8').trim();
   if (!raw) return null;
@@ -54,7 +71,20 @@ export default async function handler(req: VercelRequest, res: ServerResponse) {
     return;
   }
 
-  const body = await readJsonBody(req);
+  let body: unknown;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      res.statusCode = 413;
+      res.end(JSON.stringify({ code: 'PAYLOAD_TOO_LARGE', message: 'Request payload is too large.' }));
+      return;
+    }
+    res.statusCode = 400;
+    res.end(JSON.stringify({ code: 'INVALID_REQUEST', message: 'Invalid request body.' }));
+    return;
+  }
+
   const outcome = handleManagementHashRequest(getClientIp(req), body);
 
   res.statusCode = outcome.status;

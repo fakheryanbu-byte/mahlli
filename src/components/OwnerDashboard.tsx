@@ -41,6 +41,7 @@ import { isHotelExpired, isHotelOperational } from '../utils/documentRules';
 import {
   EMPTY_HOTEL_EFFICIENCY_STATS,
   groupEfficiencyStatsByHotel,
+  sumEfficiencyStats,
 } from '../utils/hotelStats';
 import { HotelEfficiencyStatsBar } from './HotelEfficiencyStats';
 
@@ -137,6 +138,22 @@ export function OwnerDashboard({
     () => groupEfficiencyStatsByHotel(allSessions, allLoyaltyCards, hotels),
     [allSessions, allLoyaltyCards, hotels]
   );
+
+  const totalEfficiencyStats = useMemo(
+    () =>
+      sumEfficiencyStats(
+        hotels.map((h) => efficiencyStatsByHotel[h.id] ?? EMPTY_HOTEL_EFFICIENCY_STATS)
+      ),
+    [hotels, efficiencyStatsByHotel]
+  );
+
+  const numberLocale = lang === 'ar' ? 'ar-SA' : 'en-US';
+  const formatAggregateCount = (val: number) => val.toLocaleString(numberLocale);
+  const formatAggregateAmount = (val: number) =>
+    val.toLocaleString(numberLocale, {
+      minimumFractionDigits: Number.isInteger(val) ? 0 : 2,
+      maximumFractionDigits: 2,
+    });
 
   const stats = useMemo(() => {
     let pending = 0;
@@ -449,6 +466,86 @@ export function OwnerDashboard({
           </div>
         </dl>
 
+        {/* Aggregate Efficiency Stats Strip Across All Hotels */}
+        <div className="mt-4 border-t border-[#2C2C2C]/10 pt-4">
+          <p className="mb-2 px-3 text-[11px] font-semibold text-[#685F58]">
+            {t.ownerAggregateStatsTitle}
+          </p>
+          <dl
+            aria-label={t.ownerAggregateStatsTitle}
+            className="grid grid-cols-2 divide-y divide-[#2C2C2C]/10 sm:grid-cols-4 sm:divide-x sm:divide-y-0 rtl:sm:divide-x-reverse"
+          >
+            <div className="px-3 py-2">
+              <dt className="text-[11px] font-medium leading-snug text-[#8C5338] sm:text-xs">
+                {t.hotelStatLoyaltyUses}
+              </dt>
+              <dd className="tabular-nums mt-1 text-xl font-bold text-[#8C5338] sm:text-2xl">
+                {loadingStats ? (
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-6 w-12 animate-pulse rounded bg-[#2C2C2C]/10"
+                  />
+                ) : (
+                  formatAggregateCount(totalEfficiencyStats.loyaltyUsesCount)
+                )}
+              </dd>
+            </div>
+
+            <div className="px-3 py-2">
+              <dt className="text-[11px] font-medium leading-snug text-[#685F58] sm:text-xs">
+                {t.hotelStatAppUses}
+              </dt>
+              <dd className="tabular-nums mt-1 text-xl font-bold text-[#2C2C2C] sm:text-2xl">
+                {loadingStats ? (
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-6 w-12 animate-pulse rounded bg-[#2C2C2C]/10"
+                  />
+                ) : (
+                  formatAggregateCount(totalEfficiencyStats.appUsesCount)
+                )}
+              </dd>
+            </div>
+
+            <div className="px-3 py-2">
+              <dt className="text-[11px] font-medium leading-snug text-[#685F58] sm:text-xs">
+                {t.hotelStatGuestsCount}
+              </dt>
+              <dd className="tabular-nums mt-1 text-xl font-bold text-[#2C2C2C] sm:text-2xl">
+                {loadingStats ? (
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-6 w-12 animate-pulse rounded bg-[#2C2C2C]/10"
+                  />
+                ) : (
+                  formatAggregateCount(totalEfficiencyStats.guestsCount)
+                )}
+              </dd>
+            </div>
+
+            <div className="px-3 py-2">
+              <dt className="text-[11px] font-medium leading-snug text-[#2E6B47] sm:text-xs">
+                {t.hotelStatLoyaltyAmount}
+              </dt>
+              <dd className="tabular-nums mt-1 flex items-baseline gap-1.5 text-xl font-bold text-[#2E6B47] sm:text-2xl">
+                {loadingStats ? (
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-6 w-20 animate-pulse rounded bg-[#2C2C2C]/10"
+                  />
+                ) : (
+                  <>
+                    <span>{formatAggregateAmount(totalEfficiencyStats.loyaltyTotalAmount)}</span>
+                    <span className="text-xs font-bold text-[#685F58]">
+                      {t.shiftReportCurrencyUnit}
+                    </span>
+                  </>
+                )}
+              </dd>
+            </div>
+          </dl>
+        </div>
+
         {/* Controls Bar: Filters + Search + Subscription Duration */}
         <div className="mt-5 flex flex-col gap-3 border-t border-[#2C2C2C]/10 pt-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="inline-flex flex-wrap rounded-xl bg-[#F4EFEA] p-1">
@@ -539,7 +636,7 @@ export function OwnerDashboard({
           <p className="mt-3 text-sm font-medium text-[#685F58]">{t.ownerEmptyHotels}</p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filteredHotels.map((hotel) => {
             const operational = isHotelOperational(hotel);
             const expired = isHotelExpired(hotel);
@@ -566,34 +663,36 @@ export function OwnerDashboard({
             return (
               <article
                 key={hotel.id}
-                className="flex flex-col justify-between rounded-3xl border border-[#2C2C2C]/10 bg-[#FAF7F2] p-5 shadow-[var(--shadow-card)] sm:p-6"
+                className="flex h-full flex-col justify-between rounded-2xl border border-[#2C2C2C]/10 bg-[#FAF7F2] p-4 shadow-[var(--shadow-card)]"
               >
                 <div>
-                  <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="min-w-0">
-                      <h3 className="truncate text-lg font-bold text-[#2C2C2C] sm:text-xl">
-                        {hotel.name}
-                      </h3>
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#685F58]">
-                        <span className={`font-bold ${statusColor}`}>{statusLabel}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">
-                          {t.ownerCreatedAtLabel} {formatDate(hotel.createdAt)}
-                        </span>
-                      </div>
+                  <div className="min-w-0">
+                    <h3
+                      title={hotel.name}
+                      className="truncate text-base font-bold text-[#2C2C2C]"
+                    >
+                      {hotel.name}
+                    </h3>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#685F58]">
+                      <span className={`font-bold ${statusColor}`}>{statusLabel}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">
+                        {t.ownerCreatedAtLabel} {formatDate(hotel.createdAt)}
+                      </span>
                     </div>
-
-                    <HotelEfficiencyStatsBar
-                      stats={hotelStats}
-                      lang={lang}
-                      t={t}
-                      loading={loadingStats}
-                      className="w-full lg:max-w-[540px] lg:shrink-0"
-                    />
                   </div>
 
-                  <dl className="mt-4 grid grid-cols-1 gap-2 border-t border-[#2C2C2C]/10 pt-3.5 text-xs sm:grid-cols-3 sm:gap-4 sm:text-sm">
-                    <div className="flex items-center justify-between gap-2 sm:justify-start">
+                  <HotelEfficiencyStatsBar
+                    stats={hotelStats}
+                    lang={lang}
+                    t={t}
+                    loading={loadingStats}
+                    compact
+                    className="mt-3 w-full"
+                  />
+
+                  <dl className="mt-3 space-y-1.5 border-t border-[#2C2C2C]/10 pt-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
                       <dt className="inline-flex shrink-0 items-center gap-1.5 text-[#685F58]">
                         <Phone className="h-3.5 w-3.5 text-[#8C5338]" aria-hidden="true" />
                         <span>{t.hotelPhoneLabel}</span>
@@ -603,17 +702,20 @@ export function OwnerDashboard({
                       </dd>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 sm:justify-start">
+                    <div className="flex items-center justify-between gap-2">
                       <dt className="inline-flex shrink-0 items-center gap-1.5 text-[#685F58]">
                         <Mail className="h-3.5 w-3.5 text-[#8C5338]" aria-hidden="true" />
                         <span>{t.hotelEmailLabel}</span>
                       </dt>
-                      <dd className="ltr-field truncate font-semibold text-[#2C2C2C]">
+                      <dd
+                        title={hotel.email || hotel.ownerEmail || ''}
+                        className="ltr-field min-w-0 truncate font-semibold text-[#2C2C2C]"
+                      >
                         {hotel.email || hotel.ownerEmail || '—'}
                       </dd>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 sm:justify-end">
+                    <div className="flex items-center justify-between gap-2">
                       <dt className="inline-flex shrink-0 items-center gap-1.5 text-[#685F58]">
                         <CalendarClock
                           className="h-3.5 w-3.5 text-[#8C5338]"
@@ -629,7 +731,7 @@ export function OwnerDashboard({
                 </div>
 
                 {/* Owner Action Controls: Approve, Renew, Suspend/Reactivate, Delete */}
-                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#2C2C2C]/10 pt-4">
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#2C2C2C]/10 pt-3">
                   {hotel.status === 'pending' && (
                     <button
                       type="button"
@@ -639,9 +741,9 @@ export function OwnerDashboard({
                           approveOrRenewHotel(hotel.id, durationDays, null)
                         )
                       }
-                      className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#2C2C2C] px-3.5 py-2 text-xs font-bold text-[#FAF7F2] hover:bg-[#2C2C2C]/90 disabled:opacity-50 whitespace-nowrap"
+                      className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#2C2C2C] px-3 py-1.5 text-xs font-bold text-[#FAF7F2] hover:bg-[#2C2C2C]/90 disabled:opacity-50 whitespace-nowrap"
                     >
-                      <CheckCircle2 className="h-4 w-4 text-[#E8A588]" aria-hidden="true" />
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[#E8A588]" aria-hidden="true" />
                       <span>{t.ownerApproveButton}</span>
                     </button>
                   )}
@@ -655,7 +757,7 @@ export function OwnerDashboard({
                           approveOrRenewHotel(hotel.id, durationDays, hotel.expiresAt)
                         )
                       }
-                      className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#2C2C2C] px-3.5 py-2 text-xs font-bold text-[#FAF7F2] hover:bg-[#2C2C2C]/90 disabled:opacity-50 whitespace-nowrap"
+                      className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#2C2C2C] px-3 py-1.5 text-xs font-bold text-[#FAF7F2] hover:bg-[#2C2C2C]/90 disabled:opacity-50 whitespace-nowrap"
                     >
                       <RefreshCw className="h-3.5 w-3.5 text-[#E8A588]" aria-hidden="true" />
                       <span>{t.ownerRenewButton}</span>
@@ -669,9 +771,9 @@ export function OwnerDashboard({
                       onClick={() =>
                         handleAction(hotel.id, () => suspendHotel(hotel.id))
                       }
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#C58B6D]/45 bg-[#E8A588]/20 px-3.5 py-2 text-xs font-semibold text-[#8C5338] hover:bg-[#E8A588]/35 disabled:opacity-50 whitespace-nowrap"
+                      className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-[#C58B6D]/45 bg-[#E8A588]/20 px-2.5 py-1.5 text-xs font-semibold text-[#8C5338] hover:bg-[#E8A588]/35 disabled:opacity-50 whitespace-nowrap"
                     >
-                      <PauseCircle className="h-4 w-4" aria-hidden="true" />
+                      <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>{t.ownerSuspendButton}</span>
                     </button>
                   )}
@@ -683,9 +785,9 @@ export function OwnerDashboard({
                       onClick={() =>
                         handleAction(hotel.id, () => reactivateHotel(hotel.id))
                       }
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#2E6B47]/35 bg-[#2E6B47]/10 px-3.5 py-2 text-xs font-semibold text-[#2E6B47] hover:bg-[#2E6B47]/20 disabled:opacity-50 whitespace-nowrap"
+                      className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-[#2E6B47]/35 bg-[#2E6B47]/10 px-2.5 py-1.5 text-xs font-semibold text-[#2E6B47] hover:bg-[#2E6B47]/20 disabled:opacity-50 whitespace-nowrap"
                     >
-                      <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                      <PlayCircle className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>{t.ownerReactivateButton}</span>
                     </button>
                   )}
@@ -701,7 +803,7 @@ export function OwnerDashboard({
                             setConfirmDeleteId(null);
                           })
                         }
-                        className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#9E3B33] px-3.5 py-2 text-xs font-bold text-[#FFFFFF] hover:bg-[#9E3B33]/90 disabled:opacity-50 whitespace-nowrap"
+                        className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl bg-[#9E3B33] px-2.5 py-1.5 text-xs font-bold text-[#FFFFFF] hover:bg-[#9E3B33]/90 disabled:opacity-50 whitespace-nowrap"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>{t.ownerConfirmDelete}</span>
@@ -709,7 +811,7 @@ export function OwnerDashboard({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(null)}
-                        className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-[#2C2C2C]/15 bg-[#F4EFEA] px-3 py-2 text-xs font-semibold text-[#2C2C2C] whitespace-nowrap"
+                        className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[#2C2C2C]/15 bg-[#F4EFEA] px-2.5 py-1.5 text-xs font-semibold text-[#2C2C2C] whitespace-nowrap"
                       >
                         {t.ownerCancelDelete}
                       </button>
@@ -719,7 +821,7 @@ export function OwnerDashboard({
                       type="button"
                       disabled={isBusy}
                       onClick={() => setConfirmDeleteId(hotel.id)}
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#9E3B33]/25 bg-[#9E3B33]/8 px-3.5 py-2 text-xs font-semibold text-[#9E3B33] hover:bg-[#9E3B33]/15 disabled:opacity-50 whitespace-nowrap"
+                      className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-[#9E3B33]/25 bg-[#9E3B33]/8 px-2.5 py-1.5 text-xs font-semibold text-[#9E3B33] hover:bg-[#9E3B33]/15 disabled:opacity-50 whitespace-nowrap"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>{t.ownerDeleteButton}</span>

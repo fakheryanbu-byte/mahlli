@@ -5,6 +5,7 @@ import {
   countSessionGuests,
   groupEfficiencyStatsByHotel,
   mergeArchivedEfficiencyStats,
+  sumEfficiencyStats,
 } from '../src/utils/hotelStats';
 import { partitionHotelGuestDataForClear } from '../src/utils/loyaltyRules';
 
@@ -440,5 +441,42 @@ describe('hotel efficiency stats', () => {
       [{ id: 'hotel_archived', archivedStats }]
     );
     expect(groupedWithArchive.hotel_archived).toEqual(archivedStats);
+  });
+
+  it('aggregates efficiency statistics accurately across all hotels', () => {
+    expect(sumEfficiencyStats([])).toEqual({
+      loyaltyUsesCount: 0,
+      appUsesCount: 0,
+      guestsCount: 0,
+      loyaltyTotalAmount: 0,
+    });
+
+    const total = sumEfficiencyStats([
+      {
+        loyaltyUsesCount: 7,
+        appUsesCount: 19,
+        guestsCount: 24,
+        loyaltyTotalAmount: 9495.8,
+      },
+      {
+        loyaltyUsesCount: 3,
+        appUsesCount: 11,
+        guestsCount: 15,
+        loyaltyTotalAmount: 1204.35,
+      },
+      {
+        loyaltyUsesCount: 0,
+        appUsesCount: 2,
+        guestsCount: 2,
+        loyaltyTotalAmount: 0.1,
+      },
+    ]);
+
+    expect(total).toEqual({
+      loyaltyUsesCount: 10,
+      appUsesCount: 32,
+      guestsCount: 41,
+      loyaltyTotalAmount: 10700.25,
+    });
   });
 });

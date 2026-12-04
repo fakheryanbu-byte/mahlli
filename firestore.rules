@@ -117,20 +117,58 @@ service cloud.firestore {
         && data.passwordHash.matches('^scrypt\\$[a-f0-9]{32}\\$[a-f0-9]{128}$');
     }
 
+    function isValidHotelDocument(data, hotelId) {
+      return hotelId is string
+        && hotelId.size() >= 2
+        && hotelId.size() <= 128
+        && hotelId.matches('^[a-zA-Z0-9_-]+$')
+        && data.keys().hasAll(['id', 'name', 'ownerUid', 'status', 'isActive'])
+        && data.keys().hasOnly([
+          'id', 'name', 'ownerUid', 'status', 'isActive',
+          'expiresAt', 'createdAt', 'updatedAt',
+          'termsText', 'welcomeTemplate', 'cardBadgeImage', 'cardBadgeShape',
+          'shiftSettings', 'archivedStats'
+        ])
+        && data.id == hotelId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_-]+$')
+        && data.status in ['pending', 'approved', 'suspended']
+        && data.isActive is bool
+        && (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp)
+        && (!('termsText' in data) || (data.termsText is string && data.termsText.size() <= 10000))
+        && (!('welcomeTemplate' in data) || (data.welcomeTemplate is string && data.welcomeTemplate.size() <= 1000))
+        && (!('cardBadgeImage' in data) || data.cardBadgeImage == null || (data.cardBadgeImage is string && data.cardBadgeImage.size() <= 120000))
+        && (!('cardBadgeShape' in data) || data.cardBadgeShape == null || data.cardBadgeShape in ['circle', 'square', 'rectangle'])
+        && (!('shiftSettings' in data) || data.shiftSettings == null || isValidShiftSettings(data.shiftSettings))
+        && (!('archivedStats' in data) || data.archivedStats == null || isValidArchivedStats(data.archivedStats));
+    }
+
+    function isValidHotelPrivateInfo(data, hotelId) {
+      return data.keys().hasAll(['hotelId', 'ownerUid', 'email', 'ownerEmail', 'receptionPhone', 'updatedAt'])
+        && data.keys().hasOnly(['hotelId', 'ownerUid', 'email', 'emailHash', 'ownerEmail', 'receptionPhone', 'updatedAt'])
+        && data.hotelId == hotelId
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_-]+$')
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
+        && data.ownerEmail is string && data.ownerEmail.size() >= 5 && data.ownerEmail.size() <= 200
+        && data.receptionPhone is string && data.receptionPhone.size() >= 7 && data.receptionPhone.size() <= 25 && data.receptionPhone.matches('^[0-9]+$')
+        && (!('emailHash' in data) || isValidEmailHash(data.emailHash));
+    }
+
     match /hotels/{hotelId} {
       // Single hotel lookup is open for guest QR check-in pages; listing is restricted to owner or admin.
-      allow get: if hotelId is string && hotelId.size() >= 2 && hotelId.size() <= 128;
+      allow get: if hotelId is string && hotelId.size() >= 2 && hotelId.size() <= 128 && hotelId.matches('^[a-zA-Z0-9_-]+$');
       allow list: if (isSignedIn() && resource.data.ownerUid == request.auth.uid) || isAdmin();
 
       allow create: if isSignedIn()
-        && hotelId is string
-        && hotelId.size() >= 2
-        && hotelId.size() <= 128
-        && request.resource.data.keys().hasAll(['id', 'name', 'ownerUid'])
-        && request.resource.data.id == hotelId
+        && isValidHotelDocument(request.resource.data, hotelId)
         && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && !('archivedStats' in request.resource.data)
         && (
-          (request.resource.data.status == 'pending' && request.resource.data.isActive == false)
+          (request.resource.data.status == 'pending'
+            && request.resource.data.isActive == false
+            && (!('expiresAt' in request.resource.data) || request.resource.data.expiresAt == null))
           || (
             hotelId == 'demo_hotel_1'
             && ('email' in request.auth.token)
@@ -142,22 +180,31 @@ service cloud.firestore {
         );
 
       allow update: if isSignedIn()
+        && isValidHotelDocument(request.resource.data, hotelId)
         && request.resource.data.id == resource.data.id
         && request.resource.data.ownerUid == resource.data.ownerUid
-        && (!('shiftSettings' in request.resource.data)
-          || request.resource.data.shiftSettings == null
-          || isValidShiftSettings(request.resource.data.shiftSettings))
-        && (!('archivedStats' in request.resource.data)
-          || request.resource.data.archivedStats == null
-          || isValidArchivedStats(request.resource.data.archivedStats))
+        && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+        && request.resource.data.updatedAt == request.time
         && (
           (resource.data.ownerUid == request.auth.uid
             && request.resource.data.status == resource.data.status
-            && request.resource.data.isActive == resource.data.isActive)
-          || isAdmin()
+            && request.resource.data.isActive == resource.data.isActive
+            && (!('expiresAt' in resource.data)
+              ? (!('expiresAt' in request.resource.data) || request.resource.data.expiresAt == null)
+              : request.resource.data.expiresAt == resource.data.expiresAt)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'name', 'termsText', 'welcomeTemplate', 'cardBadgeImage',
+              'cardBadgeShape', 'shiftSettings', 'archivedStats', 'updatedAt'
+            ]))
+          || (isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'name', 'status', 'isActive', 'expiresAt', 'termsText',
+              'welcomeTemplate', 'cardBadgeImage', 'cardBadgeShape',
+              'shiftSettings', 'archivedStats', 'updatedAt'
+            ]))
         );
 
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && hotelId is string && hotelId.size() >= 2 && hotelId.size() <= 128 && hotelId.matches('^[a-zA-Z0-9_-]+$');
 
       match /private/{docId} {
         allow get: if isSignedIn()
@@ -169,14 +216,9 @@ service cloud.firestore {
         allow create: if isSignedIn()
           && (
             (docId == 'info'
-              && request.resource.data.keys().hasAll(['hotelId', 'ownerUid', 'email', 'ownerEmail', 'receptionPhone', 'updatedAt'])
-              && request.resource.data.keys().hasOnly(['hotelId', 'ownerUid', 'email', 'emailHash', 'ownerEmail', 'receptionPhone', 'updatedAt'])
-              && request.resource.data.hotelId == hotelId
+              && isValidHotelPrivateInfo(request.resource.data, hotelId)
               && request.resource.data.ownerUid == request.auth.uid
-              && request.resource.data.email is string && request.resource.data.email.size() >= 5 && request.resource.data.email.size() <= 200
-              && request.resource.data.ownerEmail is string && request.resource.data.ownerEmail.size() >= 5 && request.resource.data.ownerEmail.size() <= 200
-              && request.resource.data.receptionPhone is string && request.resource.data.receptionPhone.size() >= 7 && request.resource.data.receptionPhone.size() <= 25
-              && (!('emailHash' in request.resource.data) || isValidEmailHash(request.resource.data.emailHash))
+              && request.resource.data.updatedAt == request.time
               && existsAfter(/databases/$(database)/documents/hotels/$(hotelId)))
             || (docId == 'management'
               && isValidHotelManagementAuth(request.resource.data, hotelId)
@@ -190,7 +232,13 @@ service cloud.firestore {
         allow update: if isSignedIn()
           && (
             (docId == 'info'
+              && isValidHotelPrivateInfo(request.resource.data, hotelId)
+              && request.resource.data.hotelId == resource.data.hotelId
               && request.resource.data.ownerUid == resource.data.ownerUid
+              && request.resource.data.updatedAt == request.time
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'email', 'emailHash', 'ownerEmail', 'receptionPhone', 'updatedAt'
+              ])
               && (get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerUid == request.auth.uid || isAdmin()))
             || (docId == 'management'
               && isValidHotelManagementAuth(request.resource.data, hotelId)
@@ -637,27 +685,105 @@ service cloud.firestore {
       }
     }
 
+    function isValidCheckinSessionCreate(data, sessionId) {
+      return sessionId is string
+        && sessionId.size() >= 8
+        && sessionId.size() <= 128
+        && sessionId.matches('^[a-zA-Z0-9_-]+$')
+        && data.keys().hasAll([
+          'id', 'hotelId', 'hotelName', 'hotelOwnerUid',
+          'guestName', 'nationality', 'passportData', 'status',
+          'roomNumber', 'welcomeMessage', 'createdAt', 'approvedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'hotelId', 'hotelName', 'hotelOwnerUid',
+          'guestName', 'nationality', 'passportData', 'status',
+          'roomNumber', 'welcomeMessage', 'roomPrice', 'discountedPrice',
+          'discountPercent', 'breakfastIncluded', 'issuedLoyaltyCode',
+          'issuedLoyaltyMaxUses', 'appliedLoyaltyCode',
+          'appliedLoyaltyReferencePrice', 'appliedLoyaltyIssuerName',
+          'appliedLoyaltyUseNumber', 'createdAt', 'approvedAt'
+        ])
+        && data.id == sessionId
+        && data.hotelId is string && data.hotelId.size() >= 2 && data.hotelId.size() <= 128 && data.hotelId.matches('^[a-zA-Z0-9_-]+$')
+        && data.hotelName is string && data.hotelName.size() >= 1 && data.hotelName.size() <= 150
+        && data.hotelOwnerUid is string && data.hotelOwnerUid.size() >= 1 && data.hotelOwnerUid.size() <= 128 && data.hotelOwnerUid.matches('^[a-zA-Z0-9_-]+$')
+        && data.guestName is string && data.guestName.size() >= 1 && data.guestName.size() <= 200
+        && data.nationality is string && data.nationality.size() <= 120
+        && data.passportData is map
+        && data.status == 'pending'
+        && data.roomNumber == null
+        && data.welcomeMessage == null
+        && (!('roomPrice' in data) || data.roomPrice == null)
+        && (!('discountedPrice' in data) || data.discountedPrice == null)
+        && (!('discountPercent' in data) || data.discountPercent == null)
+        && (!('breakfastIncluded' in data) || data.breakfastIncluded == false)
+        && (!('issuedLoyaltyCode' in data) || data.issuedLoyaltyCode == null)
+        && (!('issuedLoyaltyMaxUses' in data) || data.issuedLoyaltyMaxUses == null)
+        && (!('appliedLoyaltyCode' in data) || data.appliedLoyaltyCode == null || isValidLoyaltyCode(data.appliedLoyaltyCode))
+        && (!('appliedLoyaltyReferencePrice' in data) || data.appliedLoyaltyReferencePrice == null || (data.appliedLoyaltyReferencePrice is number && data.appliedLoyaltyReferencePrice > 0 && data.appliedLoyaltyReferencePrice <= 1000000))
+        && (!('appliedLoyaltyIssuerName' in data) || data.appliedLoyaltyIssuerName == null || (data.appliedLoyaltyIssuerName is string && data.appliedLoyaltyIssuerName.size() <= 120))
+        && (!('appliedLoyaltyUseNumber' in data) || data.appliedLoyaltyUseNumber == null || (data.appliedLoyaltyUseNumber is int && data.appliedLoyaltyUseNumber >= 1 && data.appliedLoyaltyUseNumber <= 10))
+        && data.approvedAt == null;
+    }
+
+    function isValidCheckinSessionUpdate(data, sessionId) {
+      return sessionId is string
+        && sessionId.size() >= 2
+        && sessionId.size() <= 128
+        && sessionId.matches('^[a-zA-Z0-9_-]+$')
+        && data.id == sessionId
+        && data.status in ['pending', 'approved', 'cancelled']
+        && (!('roomNumber' in data) || data.roomNumber == null || (data.roomNumber is string && data.roomNumber.size() <= 40))
+        && (!('welcomeMessage' in data) || data.welcomeMessage == null || (data.welcomeMessage is string && data.welcomeMessage.size() <= 1000))
+        && (!('roomPrice' in data) || data.roomPrice == null || (data.roomPrice is number && data.roomPrice >= 0 && data.roomPrice <= 1000000))
+        && (!('discountedPrice' in data) || data.discountedPrice == null || (data.discountedPrice is number && data.discountedPrice >= 0 && data.discountedPrice <= 1000000))
+        && (!('discountPercent' in data) || data.discountPercent == null || (data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 100))
+        && (!('breakfastIncluded' in data) || data.breakfastIncluded == null || data.breakfastIncluded is bool)
+        && (!('cardOccasion' in data) || data.cardOccasion == null || data.cardOccasion in ['classic', 'family', 'honeymoon', 'business', 'celebration'])
+        && (!('giftNote' in data) || data.giftNote == null || (data.giftNote is string && data.giftNote.size() <= 240))
+        && (!('cardBadgeImage' in data) || data.cardBadgeImage == null || (data.cardBadgeImage is string && data.cardBadgeImage.size() <= 120000))
+        && (!('cardBadgeShape' in data) || data.cardBadgeShape == null || data.cardBadgeShape in ['circle', 'square', 'rectangle'])
+        && (!('issuedLoyaltyCode' in data) || data.issuedLoyaltyCode == null || isValidLoyaltyCode(data.issuedLoyaltyCode))
+        && (!('issuedLoyaltyMaxUses' in data) || data.issuedLoyaltyMaxUses == null || (data.issuedLoyaltyMaxUses is int && data.issuedLoyaltyMaxUses >= 1 && data.issuedLoyaltyMaxUses <= 10))
+        && (!('appliedLoyaltyUseNumber' in data) || data.appliedLoyaltyUseNumber == null || (data.appliedLoyaltyUseNumber is int && data.appliedLoyaltyUseNumber >= 1 && data.appliedLoyaltyUseNumber <= 10))
+        && (!('appliedLoyaltyReferencePrice' in data) || data.appliedLoyaltyReferencePrice == null || (data.appliedLoyaltyReferencePrice is number && data.appliedLoyaltyReferencePrice > 0 && data.appliedLoyaltyReferencePrice <= 1000000))
+        && (!('loyaltyCardRevoked' in data) || data.loyaltyCardRevoked is bool)
+        && (!('approvedAt' in data) || data.approvedAt == null || data.approvedAt is timestamp)
+        && (!('cancelledAt' in data) || data.cancelledAt == null || data.cancelledAt is timestamp);
+    }
+
     match /checkin_sessions/{sessionId} {
-      // Unauthenticated guests can create a session without strict field checks and track their own session by UUID;
-      // listing, updates, and deletion are restricted to signed-in hotel owners/admins.
-      allow get: if isSignedIn()
-        || (sessionId is string && sessionId.size() >= 8 && sessionId.size() <= 128);
+      // Unauthenticated guests can create a pending session for an active approved hotel and track their own session by UUID;
+      // listing, updates, and deletion are strictly restricted to the owning hotel account or app admin.
+      allow get: if sessionId is string
+        && sessionId.size() >= 8
+        && sessionId.size() <= 128
+        && sessionId.matches('^[a-zA-Z0-9_-]+$');
       allow list: if isSignedIn()
         && (resource.data.hotelOwnerUid == request.auth.uid || isAdmin());
 
-      allow create: if sessionId is string
-        && sessionId.size() >= 2
-        && sessionId.size() <= 128
-        && request.resource.data.keys().hasAll(['id', 'hotelId', 'status'])
-        && request.resource.data.id == sessionId
-        && request.resource.data.hotelId is string
-        && request.resource.data.hotelId.size() >= 2
-        && request.resource.data.status == 'pending';
+      allow create: if isValidCheckinSessionCreate(request.resource.data, sessionId)
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/hotels/$(request.resource.data.hotelId))
+        && get(/databases/$(database)/documents/hotels/$(request.resource.data.hotelId)).data.ownerUid == request.resource.data.hotelOwnerUid
+        && get(/databases/$(database)/documents/hotels/$(request.resource.data.hotelId)).data.status == 'approved'
+        && get(/databases/$(database)/documents/hotels/$(request.resource.data.hotelId)).data.isActive == true;
 
       allow update: if isSignedIn()
+        && isValidCheckinSessionUpdate(request.resource.data, sessionId)
         && (resource.data.hotelOwnerUid == request.auth.uid || isAdmin())
         && request.resource.data.id == resource.data.id
-        && request.resource.data.hotelId == resource.data.hotelId;
+        && request.resource.data.hotelId == resource.data.hotelId
+        && request.resource.data.hotelOwnerUid == resource.data.hotelOwnerUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'roomNumber', 'welcomeMessage', 'roomPrice', 'discountedPrice',
+          'discountPercent', 'breakfastIncluded', 'cardOccasion', 'giftNote',
+          'cardBadgeImage', 'cardBadgeShape', 'issuedLoyaltyCode', 'issuedLoyaltyMaxUses',
+          'appliedLoyaltyUseNumber', 'appliedLoyaltyReferencePrice', 'loyaltyCardRevoked',
+          'approvedAt', 'cancelledAt'
+        ]);
 
       allow delete: if isSignedIn()
         && sessionId is string

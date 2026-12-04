@@ -7,6 +7,7 @@ interface HotelEfficiencyStatsProps {
   lang: Language;
   t: TranslationKeys;
   loading?: boolean;
+  compact?: boolean;
   className?: string;
 }
 
@@ -15,6 +16,7 @@ export function HotelEfficiencyStatsBar({
   lang,
   t,
   loading = false,
+  compact = false,
   className = '',
 }: HotelEfficiencyStatsProps) {
   const locale = lang === 'ar' ? 'ar-SA' : 'en-US';
@@ -59,18 +61,30 @@ export function HotelEfficiencyStatsBar({
   return (
     <dl
       aria-label={t.hotelStatsRegionLabel}
-      className={`grid grid-cols-2 items-stretch gap-2 sm:grid-cols-4 ${className}`.trim()}
+      className={`grid items-stretch ${
+        compact ? 'grid-cols-2 gap-1.5' : 'grid-cols-2 gap-2 sm:grid-cols-4'
+      } ${className}`.trim()}
     >
       {items.map((item) => (
         <div
           key={item.key}
-          className="flex h-full min-w-0 flex-col justify-between rounded-2xl border border-[#2C2C2C]/10 bg-[#FFFFFF] px-2.5 py-2 text-center shadow-[0_1px_2px_rgba(44,44,44,0.04)]"
+          className={`flex h-full min-w-0 flex-col justify-between border border-[#2C2C2C]/10 bg-[#FFFFFF] text-center shadow-[0_1px_2px_rgba(44,44,44,0.04)] ${
+            compact ? 'rounded-xl px-2 py-1.5' : 'rounded-2xl px-2.5 py-2'
+          }`}
         >
-          <dt className="flex min-h-[28px] items-center justify-center text-balance text-[10px] font-semibold leading-[1.35] text-[#685F58] sm:text-[10.5px]">
+          <dt
+            className={`flex items-center justify-center text-balance font-semibold leading-snug text-[#685F58] ${
+              compact
+                ? 'min-h-[18px] text-[10px]'
+                : 'min-h-[28px] text-[10px] leading-[1.35] sm:text-[10.5px]'
+            }`}
+          >
             {item.label}
           </dt>
           <dd
-            className={`mt-1.5 flex items-baseline justify-center gap-1 border-t border-[#2C2C2C]/8 pt-1.5 tabular-nums text-base font-extrabold leading-none tracking-tight sm:text-lg ${item.valueColor}`}
+            className={`flex items-baseline justify-center gap-1 border-t border-[#2C2C2C]/8 tabular-nums font-extrabold leading-none tracking-tight ${
+              compact ? 'mt-1 pt-1 text-sm' : 'mt-1.5 pt-1.5 text-base sm:text-lg'
+            } ${item.valueColor}`}
           >
             {loading ? (
               <span
