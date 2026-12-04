@@ -60,40 +60,44 @@ export function HotelEfficiencyStatsBar({
     <dl
       aria-label={t.hotelStatsRegionLabel}
       className={`grid items-stretch ${
-        compact ? 'grid-cols-2 gap-1.5' : 'grid-cols-2 gap-2 sm:grid-cols-4'
+        compact ? 'grid-cols-2 gap-1.5' : 'grid-cols-2 gap-2.5 sm:grid-cols-4'
       } ${className}`.trim()}
     >
       {items.map((item) => (
         <div
           key={item.key}
           className={`flex h-full min-w-0 flex-col justify-between border border-[#2C2C2C]/10 bg-[#FFFFFF] text-center shadow-[0_1px_2px_rgba(44,44,44,0.04)] ${
-            compact ? 'rounded-xl px-2 py-1.5' : 'rounded-2xl px-2.5 py-2'
+            compact ? 'rounded-xl px-2 py-2' : 'rounded-2xl px-3 py-2.5'
           }`}
         >
           <dt
             className={`flex items-center justify-center text-balance font-semibold leading-snug text-[#685F58] ${
               compact
-                ? 'min-h-[18px] text-[10px]'
-                : 'min-h-[28px] text-[10px] leading-[1.35] sm:text-[10.5px]'
+                ? 'min-h-[18px] text-[10.5px]'
+                : 'min-h-[22px] text-xs'
             }`}
           >
             {item.label}
           </dt>
           <dd
-            className={`flex items-baseline justify-center gap-1 border-t border-[#2C2C2C]/8 tabular-nums font-extrabold leading-none tracking-tight ${
-              compact ? 'mt-1 pt-1 text-sm' : 'mt-1.5 pt-1.5 text-base sm:text-lg'
+            className={`flex flex-wrap items-baseline justify-center gap-x-1 gap-y-0.5 border-t border-[#2C2C2C]/8 tabular-nums font-extrabold leading-tight tracking-tight ${
+              compact ? 'mt-1.5 pt-1.5 text-sm' : 'mt-2 pt-2 text-lg sm:text-xl'
             } ${item.valueColor}`}
           >
             {loading ? (
               <span
                 aria-hidden="true"
-                className="inline-block h-4 w-10 animate-pulse rounded bg-[#2C2C2C]/10"
+                className="inline-block h-4 w-12 animate-pulse rounded bg-[#2C2C2C]/10"
               />
             ) : (
               <>
-                <span className="truncate">{item.value}</span>
+                <span className="ltr-field whitespace-nowrap">{item.value}</span>
                 {item.unit && (
-                  <span className="shrink-0 text-[10px] font-bold text-[#685F58]">
+                  <span
+                    className={`shrink-0 font-bold text-[#685F58] ${
+                      compact ? 'text-[10px]' : 'text-xs'
+                    }`}
+                  >
                     {item.unit}
                   </span>
                 )}

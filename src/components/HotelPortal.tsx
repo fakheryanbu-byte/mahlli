@@ -1964,13 +1964,6 @@ export function HotelPortal({
             </div>
           </div>
 
-          <HotelEfficiencyStatsBar
-            stats={hotelEfficiencyStats}
-            lang={lang}
-            t={t}
-            className="w-full lg:max-w-[490px] xl:max-w-[540px] lg:flex-1"
-          />
-
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {hotels.length > 1 && (
               <select
@@ -2036,6 +2029,15 @@ export function HotelPortal({
               <span>{t.adminSignOutButton}</span>
             </button>
           </div>
+        </div>
+
+        <div className="mt-4 border-t border-[#2C2C2C]/10 pt-4">
+          <HotelEfficiencyStatsBar
+            stats={hotelEfficiencyStats}
+            lang={lang}
+            t={t}
+            className="w-full"
+          />
         </div>
       </section>
 
