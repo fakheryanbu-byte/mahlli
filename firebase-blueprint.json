@@ -1,0 +1,1236 @@
+{
+  "entities": {
+    "Hotel": {
+      "title": "Hotel",
+      "description": "Public/QR-accessible hotel registration status record without PII.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique hotel identifier matching the Firestore document ID and ?hotel= QR parameter.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Hotel display name.",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the hotel account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Approval and operational status managed by the app owner.",
+          "enum": ["pending", "approved", "suspended"]
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the hotel QR check-in page is currently active."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Subscription expiration timestamp, or null while pending initial approval."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the hotel registered."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the hotel status or profile was last updated."
+        },
+        "termsText": {
+          "type": "string",
+          "description": "Hotel-specific check-in terms and policies editable by the hotel owner.",
+          "maxLength": 10000
+        },
+        "welcomeTemplate": {
+          "type": "string",
+          "description": "Default welcome message template editable by the hotel owner with dynamic placeholders.",
+          "maxLength": 1000
+        },
+        "cardBadgeImage": {
+          "type": "string",
+          "description": "Optional compressed data URL for the hotel's default event/trend/logo image shown beside the hospitality stamp on guest cards.",
+          "maxLength": 120000
+        },
+        "cardBadgeShape": {
+          "type": "string",
+          "description": "Frame shape for the hotel's default guest card badge image.",
+          "enum": ["circle", "square", "rectangle"]
+        },
+        "shiftSettings": {
+          "type": "object",
+          "description": "Hotel-wide default Morning and Evening shift period time windows (HH:mm)."
+        },
+        "archivedStats": {
+          "type": "object",
+          "description": "Cumulative archived efficiency metrics preserved when eligible guest sessions or exhausted loyalty cards are cleared (loyaltyUsesCount, appUsesCount, guestsCount, loyaltyTotalAmount)."
+        }
+      },
+      "required": ["id", "name", "ownerUid", "status", "isActive", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "HotelPrivate": {
+      "title": "Hotel Private Contact Info",
+      "description": "Isolated PII subcollection storing the hotel's contact email and reception mobile number.",
+      "type": "object",
+      "properties": {
+        "hotelId": {
+          "type": "string",
+          "description": "Parent hotel ID.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the hotel owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Contact email entered in the hotel registration form.",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "emailHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of the normalized hotel email referencing /email_registry/{emailHash}.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Account email of the hotel owner.",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "receptionPhone": {
+          "type": "string",
+          "description": "Reception WhatsApp/mobile number in digits-only international format.",
+          "minLength": 7,
+          "maxLength": 25,
+          "pattern": "^[0-9]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when contact info was saved."
+        }
+      },
+      "required": ["hotelId", "ownerUid", "email", "ownerEmail", "receptionPhone", "updatedAt"]
+    },
+    "HotelManagementAuth": {
+      "title": "Hotel Management Account Credentials",
+      "description": "Isolated private document storing the hotel management email and server-derived scrypt password hash.",
+      "type": "object",
+      "properties": {
+        "hotelId": {
+          "type": "string",
+          "description": "Parent hotel ID.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the hotel account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Unique management email address (must differ from the hotel email and all other hotels/management accounts).",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "emailHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of the normalized management email referencing /email_registry/{emailHash}.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "passwordHash": {
+          "type": "string",
+          "description": "Server-generated scrypt password hash (scrypt$<saltHex>$<derivedHex>).",
+          "minLength": 168,
+          "maxLength": 168,
+          "pattern": "^scrypt\\$[a-f0-9]{32}\\$[a-f0-9]{128}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the management account was first registered."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the management account was last updated."
+        }
+      },
+      "required": ["hotelId", "ownerUid", "email", "emailHash", "passwordHash", "createdAt", "updatedAt"]
+    },
+    "EmailRegistryEntry": {
+      "title": "Unique Email Reservation",
+      "description": "Zero-PII SHA-256 email hash reservation enforcing global email uniqueness across all hotels and management accounts.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "SHA-256 lowercase hex digest of the normalized email matching the document ID.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "kind": {
+          "type": "string",
+          "description": "Whether this email is reserved for a hotel or a hotel management account.",
+          "enum": ["hotel", "management"]
+        },
+        "hotelId": {
+          "type": "string",
+          "description": "Associated hotel ID.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the hotel owner who reserved this email.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the reservation was created."
+        }
+      },
+      "required": ["id", "kind", "hotelId", "ownerUid", "createdAt"]
+    },
+    "CheckinSession": {
+      "title": "Check-in Session",
+      "description": "Real-time guest self check-in session synchronized between the guest device and the hotel portal.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique unguessable UUID session identifier matching the Firestore document ID.",
+          "minLength": 8,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hotelId": {
+          "type": "string",
+          "description": "Target hotel identifier referencing /hotels/{hotelId}.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hotelName": {
+          "type": "string",
+          "description": "Display name of the target hotel.",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "hotelOwnerUid": {
+          "type": "string",
+          "description": "Owner UID of the target hotel for secure list queries.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "guestName": {
+          "type": "string",
+          "description": "Full name of the primary guest.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "nationality": {
+          "type": "string",
+          "description": "Nationality of the guest.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "passportData": {
+          "type": "object",
+          "description": "Structured ID/passport and booking fields extracted via Gemini and reviewed by the guest."
+        },
+        "status": {
+          "type": "string",
+          "description": "Current workflow state of the check-in session.",
+          "enum": ["pending", "approved", "cancelled"]
+        },
+        "roomNumber": {
+          "type": "string",
+          "description": "Assigned room number entered by the hotel upon approval, or null while pending.",
+          "maxLength": 40
+        },
+        "welcomeMessage": {
+          "type": "string",
+          "description": "Custom welcome message entered by the hotel upon approval, or null while pending.",
+          "maxLength": 1000
+        },
+        "roomPrice": {
+          "type": "number",
+          "description": "Original room price entered by the hotel upon approval, or null while pending."
+        },
+        "discountedPrice": {
+          "type": "number",
+          "description": "Final room price after discount entered by the hotel upon approval, or null while pending."
+        },
+        "discountPercent": {
+          "type": "number",
+          "description": "Auto-calculated discount percentage (0-100) for hotel reference only, or null while pending."
+        },
+        "breakfastIncluded": {
+          "type": "boolean",
+          "description": "Whether breakfast meal is included in the approved stay, selected by hotel reception during approval."
+        },
+        "cardOccasion": {
+          "type": "string",
+          "description": "Optional keepsake postcard occasion theme selected by reception during approval.",
+          "enum": ["classic", "family", "honeymoon", "business", "celebration"]
+        },
+        "giftNote": {
+          "type": "string",
+          "description": "Optional short personal dedication or gift message from reception displayed on the guest keepsake card.",
+          "maxLength": 240
+        },
+        "cardBadgeImage": {
+          "type": "string",
+          "description": "Optional compressed data URL for a guest-specific event/trend/logo image shown beside the hospitality stamp.",
+          "maxLength": 120000
+        },
+        "cardBadgeShape": {
+          "type": "string",
+          "description": "Frame shape for the guest card badge image.",
+          "enum": ["circle", "square", "rectangle"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the check-in session was created."
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the hotel approved the check-in, or null while pending."
+        },
+        "cancelledAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the hotel reception cancelled the check-in, or null if not cancelled."
+        }
+      },
+      "required": [
+        "id",
+        "hotelId",
+        "hotelName",
+        "hotelOwnerUid",
+        "guestName",
+        "nationality",
+        "passportData",
+        "status",
+        "roomNumber",
+        "welcomeMessage",
+        "createdAt",
+        "approvedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "App Owner / Admin User",
+      "description": "Authorized app owner account allowed to approve, suspend, renew, and delete hotels.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email.",
+          "maxLength": 200
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "email", "addedAt"]
+    },
+    "HotelEmployee": {
+      "title": "Hotel Employee",
+      "description": "Staff member registered under a specific hotel for shift and attendance tracking.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique employee identifier matching the Firestore document ID.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hotelId": {
+          "type": "string",
+          "description": "Parent hotel ID.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the hotel account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Employee full name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "nationalId": {
+          "type": "string",
+          "description": "National ID or Iqama number.",
+          "minLength": 4,
+          "maxLength": 30
+        },
+        "mobileNumber": {
+          "type": "string",
+          "description": "Digits-only international mobile number.",
+          "minLength": 7,
+          "maxLength": 25,
+          "pattern": "^[0-9]+$"
+        },
+        "department": {
+          "type": "string",
+          "description": "Hotel department or operational role.",
+          "enum": ["reception", "housekeeping", "security", "maintenance", "management", "other"]
+        },
+        "jobTitle": {
+          "type": "string",
+          "description": "Optional specific job title.",
+          "maxLength": 100
+        },
+        "shiftType": {
+          "type": "string",
+          "description": "Assigned work shift type.",
+          "enum": ["morning", "evening", "night"]
+        },
+        "shiftStart": {
+          "type": "string",
+          "description": "Shift start time in 24h HH:mm format.",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "shiftEnd": {
+          "type": "string",
+          "description": "Shift end time in 24h HH:mm format.",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "workDays": {
+          "type": "array",
+          "description": "Default weekly working days (0 = Sunday through 6 = Saturday)."
+        },
+        "startDate": {
+          "type": "string",
+          "description": "Employee commencement/start date in YYYY-MM-DD format.",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "birthDate": {
+          "type": "string",
+          "description": "Employee date of birth in YYYY-MM-DD format.",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "annualLeaveEntitlement": {
+          "type": "integer",
+          "description": "Total annual leave entitlement in working days for the configured leave year."
+        },
+        "annualLeaveUsed": {
+          "type": "integer",
+          "description": "Number of annual leave working days deducted so far (always >= 0 and <= annualLeaveEntitlement)."
+        },
+        "annualLeaveYear": {
+          "type": "integer",
+          "description": "Target calendar year for the employee's annual leave entitlement (e.g. 2026)."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the employee is currently active on the roster."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the employee was added."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the employee record was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "hotelId",
+        "ownerUid",
+        "fullName",
+        "nationalId",
+        "mobileNumber",
+        "department",
+        "jobTitle",
+        "shiftType",
+        "shiftStart",
+        "shiftEnd",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EmployeeWeekSchedule": {
+      "title": "Employee Specific-Week Schedule",
+      "description": "Custom weekly working days and shift times overriding an employee's default schedule for a specific week.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Deterministic schedule ID (${employeeId}_${weekStartKey}).",
+          "minLength": 12,
+          "maxLength": 150,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hotelId": {
+          "type": "string",
+          "description": "Parent hotel ID.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the hotel account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "employeeId": {
+          "type": "string",
+          "description": "Referenced hotel employee ID.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "weekStartKey": {
+          "type": "string",
+          "description": "Sunday start date of the customized week in YYYY-MM-DD format.",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "workDays": {
+          "type": "array",
+          "description": "Scheduled working days for this specific week (0 = Sunday through 6 = Saturday)."
+        },
+        "shiftType": {
+          "type": "string",
+          "description": "Shift type assigned for this week.",
+          "enum": ["morning", "evening", "night"]
+        },
+        "shiftStart": {
+          "type": "string",
+          "description": "Shift start time in 24h HH:mm format.",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "shiftEnd": {
+          "type": "string",
+          "description": "Shift end time in 24h HH:mm format.",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "id",
+        "hotelId",
+        "ownerUid",
+        "employeeId",
+        "weekStartKey",
+        "workDays",
+        "shiftType",
+        "shiftStart",
+        "shiftEnd",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WeeklyShiftSchedule": {
+      "title": "Hotel Weekly Shift Schedule",
+      "description": "Full Sunday-Saturday hotel shift roster with Morning/Evening period assignments and draft/approved workflow.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Deterministic week schedule ID (week_YYYY-MM-DD).",
+          "minLength": 15,
+          "maxLength": 20,
+          "pattern": "^week_\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "hotelId": {
+          "type": "string",
+          "description": "Parent hotel ID.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the hotel account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "weekStartKey": {
+          "type": "string",
+          "description": "Sunday start date of the week in YYYY-MM-DD format.",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "weekEndKey": {
+          "type": "string",
+          "description": "Saturday end date of the week in YYYY-MM-DD format.",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Approval workflow status.",
+          "enum": ["draft", "approved"]
+        },
+        "shifts": {
+          "type": "object",
+          "description": "Snapshot of Morning and Evening shift windows for this week."
+        },
+        "assignments": {
+          "type": "object",
+          "description": "Map keyed by YYYY-MM-DD with morning and evening employee ID arrays and optional morningLocations/eveningLocations maps (employeeId -> hotelId) for multi-hotel owners."
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when approved, or null while draft."
+        },
+        "approvedByName": {
+          "type": "string",
+          "description": "Display name of the approver, or null while draft.",
+          "maxLength": 120
+        },
+        "approvedByEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Email of the approver, or null.",
+          "maxLength": 200
+        },
+        "approvedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the approver, or null while draft.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "id",
+        "hotelId",
+        "ownerUid",
+        "weekStartKey",
+        "weekEndKey",
+        "status",
+        "shifts",
+        "assignments",
+        "approvedAt",
+        "approvedByName",
+        "approvedByEmail",
+        "approvedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EmployeeAttendance": {
+      "title": "Employee Attendance Record",
+      "description": "Daily attendance, check-in/out, special status, and calculated hours record for a hotel employee.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Deterministic record ID (${employeeId}_${dateKey}).",
+          "minLength": 12,
+          "maxLength": 150,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hotelId": {
+          "type": "string",
+          "description": "Parent hotel ID.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the hotel account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "employeeId": {
+          "type": "string",
+          "description": "Referenced hotel employee ID.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "employeeName": {
+          "type": "string",
+          "description": "Snapshot of employee full name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "department": {
+          "type": "string",
+          "description": "Snapshot of employee department.",
+          "enum": ["reception", "housekeeping", "security", "maintenance", "management", "other"]
+        },
+        "shiftType": {
+          "type": "string",
+          "description": "Snapshot of employee shift type.",
+          "enum": ["morning", "evening", "night"]
+        },
+        "shiftStart": {
+          "type": "string",
+          "description": "Shift start time (HH:mm).",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "shiftEnd": {
+          "type": "string",
+          "description": "Shift end time (HH:mm).",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Local attendance date in YYYY-MM-DD format.",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Attendance status for the date.",
+          "enum": ["present", "absent", "leave", "permission"]
+        },
+        "leaveType": {
+          "type": "string",
+          "description": "Optional leave classification distinguishing annual, sick, and special leave.",
+          "enum": ["annual", "sick", "special"]
+        },
+        "leaveRequestId": {
+          "type": "string",
+          "description": "Linked approved leave request ID when status was generated from an annual leave request.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "checkInAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of check-in, or null."
+        },
+        "checkOutAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of check-out, or null."
+        },
+        "checkInTime": {
+          "type": "string",
+          "description": "Local check-in HH:mm string, or null."
+        },
+        "checkOutTime": {
+          "type": "string",
+          "description": "Local check-out HH:mm string, or null."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional manager or employee note.",
+          "maxLength": 500
+        },
+        "workedMinutes": {
+          "type": "integer",
+          "description": "Total worked minutes between check-in and check-out."
+        },
+        "lateMinutes": {
+          "type": "integer",
+          "description": "Minutes arrived after shift start."
+        },
+        "earlyLeaveMinutes": {
+          "type": "integer",
+          "description": "Minutes left before shift end."
+        },
+        "overtimeMinutes": {
+          "type": "integer",
+          "description": "Overtime minutes beyond scheduled shift duration."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "id",
+        "hotelId",
+        "ownerUid",
+        "employeeId",
+        "employeeName",
+        "department",
+        "shiftType",
+        "shiftStart",
+        "shiftEnd",
+        "dateKey",
+        "status",
+        "checkInAt",
+        "checkOutAt",
+        "checkInTime",
+        "checkOutTime",
+        "notes",
+        "workedMinutes",
+        "lateMinutes",
+        "earlyLeaveMinutes",
+        "overtimeMinutes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EmployeeLeaveRequest": {
+      "title": "Employee Leave Request",
+      "description": "Employee-submitted annual or sick leave request reviewed (approved/rejected/cancelled) by hotel management.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique leave request ID matching the Firestore document ID.",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hotelId": {
+          "type": "string",
+          "description": "Parent hotel ID.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the hotel owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "employeeId": {
+          "type": "string",
+          "description": "Referenced hotel employee ID.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "employeeName": {
+          "type": "string",
+          "description": "Snapshot of employee full name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "department": {
+          "type": "string",
+          "description": "Snapshot of employee department.",
+          "enum": ["reception", "housekeeping", "security", "maintenance", "management", "other"]
+        },
+        "leaveType": {
+          "type": "string",
+          "description": "Leave category: annual (deducted from annual balance) or sick (no annual balance deduction).",
+          "enum": ["annual", "sick"]
+        },
+        "year": {
+          "type": "integer",
+          "description": "Annual leave balance year."
+        },
+        "startDate": {
+          "type": "string",
+          "description": "Leave start date in YYYY-MM-DD format.",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "endDate": {
+          "type": "string",
+          "description": "Leave end date in YYYY-MM-DD format.",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "daysCount": {
+          "type": "integer",
+          "description": "Number of covered leave days."
+        },
+        "workDateKeys": {
+          "type": "array",
+          "description": "Exact list of YYYY-MM-DD dates covered by this leave request."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional leave notes.",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "description": "Leave request review status.",
+          "enum": ["pending", "approved", "rejected", "cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when submitted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when approved by management, or null."
+        },
+        "rejectedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when rejected by management, or null."
+        },
+        "cancelledAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when cancelled after approval, or null."
+        }
+      },
+      "required": [
+        "id",
+        "hotelId",
+        "ownerUid",
+        "employeeId",
+        "employeeName",
+        "department",
+        "leaveType",
+        "year",
+        "startDate",
+        "endDate",
+        "daysCount",
+        "workDateKeys",
+        "notes",
+        "status",
+        "createdAt",
+        "updatedAt",
+        "cancelledAt"
+      ]
+    },
+    "EmployeeShiftReport": {
+      "title": "Employee Shift Report",
+      "description": "End-of-shift operational and financial handover report submitted by hotel staff.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique shift report identifier matching the Firestore document ID.",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hotelId": {
+          "type": "string",
+          "description": "Parent hotel ID.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the hotel account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "employeeId": {
+          "type": "string",
+          "description": "Optional linked hotel employee ID, or null if entered manually.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "employeeName": {
+          "type": "string",
+          "description": "Name of the employee submitting the shift report.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Shift date in YYYY-MM-DD format.",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "shiftType": {
+          "type": "string",
+          "description": "Shift period covered by this report.",
+          "enum": ["morning", "evening", "night"]
+        },
+        "contractsCount": {
+          "type": "integer",
+          "description": "Total number of guest contracts handled during the shift."
+        },
+        "cashAmount": {
+          "type": "number",
+          "description": "Total cash revenue collected during the shift."
+        },
+        "networkAmount": {
+          "type": "number",
+          "description": "Total POS/network card revenue collected during the shift."
+        },
+        "tasks": {
+          "type": "object",
+          "description": "Checklist booleans for shift duties (contactBookingGuests, followUpRoomCleaning, followUpStaffUniforms, receivedCustody)."
+        },
+        "custodyAmount": {
+          "type": "number",
+          "description": "Petty cash / custody amount received from the previous employee."
+        },
+        "custodyFromEmployee": {
+          "type": "string",
+          "description": "Name of the employee from whom custody was received.",
+          "maxLength": 120
+        },
+        "handoverTasks": {
+          "type": "string",
+          "description": "Tasks handed over to the next shift employee.",
+          "maxLength": 2000
+        },
+        "nextEmployeeName": {
+          "type": "string",
+          "description": "Optional name of the next shift employee receiving handover tasks.",
+          "maxLength": 120
+        },
+        "notes": {
+          "type": "string",
+          "description": "Additional shift notes and observations.",
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the shift report was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the shift report was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "hotelId",
+        "ownerUid",
+        "employeeId",
+        "employeeName",
+        "dateKey",
+        "shiftType",
+        "contractsCount",
+        "cashAmount",
+        "networkAmount",
+        "tasks",
+        "custodyAmount",
+        "custodyFromEmployee",
+        "handoverTasks",
+        "nextEmployeeName",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LoyaltyCard": {
+      "title": "Guest Loyalty Card",
+      "description": "Reception-only guest loyalty card granting 10% below the previous guest's rented price for up to 3 uses with open validity.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Unique uppercase alphanumeric loyalty card code matching the document ID.",
+          "minLength": 6,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "hotelId": {
+          "type": "string",
+          "description": "Hotel ID this loyalty card is scoped to.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hotelName": {
+          "type": "string",
+          "description": "Display name of the issuing hotel.",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the hotel account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "sourceSessionId": {
+          "type": "string",
+          "description": "Check-in session ID that originated this loyalty card.",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "issuerGuestName": {
+          "type": "string",
+          "description": "Name of the guest to whom this loyalty card was originally issued.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "referencePrice": {
+          "type": "number",
+          "description": "The guest's actual rented stay price used to compute the 10% loyalty discount ceiling."
+        },
+        "discountPercent": {
+          "type": "integer",
+          "description": "Discount percentage granted per redemption (10%)."
+        },
+        "maxUses": {
+          "type": "integer",
+          "description": "Maximum number of redemptions allowed (3)."
+        },
+        "usedCount": {
+          "type": "integer",
+          "description": "Number of times this loyalty card has been redeemed."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether this loyalty card can still be redeemed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the loyalty card was issued."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the loyalty card was last updated."
+        }
+      },
+      "required": [
+        "code",
+        "hotelId",
+        "hotelName",
+        "ownerUid",
+        "sourceSessionId",
+        "issuerGuestName",
+        "referencePrice",
+        "discountPercent",
+        "maxUses",
+        "usedCount",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/hotels/{hotelId}": {
+      "schema": "Hotel",
+      "description": "Public/QR-accessible hotel records without PII."
+    },
+    "/hotels/{hotelId}/private/{docId}": {
+      "schema": "HotelPrivate",
+      "description": "Isolated PII subcollection storing hotel contact info (docId: info) and management login credentials (docId: management, schema: HotelManagementAuth)."
+    },
+    "/email_registry/{emailHash}": {
+      "schema": "EmailRegistryEntry",
+      "description": "Zero-PII global unique email reservation table keyed by SHA-256 hex digest."
+    },
+    "/hotels/{hotelId}/employees/{employeeId}": {
+      "schema": "HotelEmployee",
+      "description": "Hotel-scoped staff roster for attendance and leave balance management."
+    },
+    "/hotels/{hotelId}/schedules/{scheduleId}": {
+      "schema": "WeeklyShiftSchedule",
+      "description": "Weekly hotel shift roster (week_YYYY-MM-DD) and legacy per-employee schedules under each hotel."
+    },
+    "/hotels/{hotelId}/attendance/{recordId}": {
+      "schema": "EmployeeAttendance",
+      "description": "Hotel-scoped employee daily attendance check-in/out records."
+    },
+    "/hotels/{hotelId}/leave_requests/{requestId}": {
+      "schema": "EmployeeLeaveRequest",
+      "description": "Hotel-scoped annual leave requests with atomic balance deduction and cancellation."
+    },
+    "/hotels/{hotelId}/shift_reports/{reportId}": {
+      "schema": "EmployeeShiftReport",
+      "description": "Hotel-scoped employee shift handover reports with financial totals, task checklist, custody receipt, and next-shift tasks."
+    },
+    "/checkin_sessions/{sessionId}": {
+      "schema": "CheckinSession",
+      "description": "Collection of real-time guest self check-in sessions."
+    },
+    "/loyalty_cards/{cardCode}": {
+      "schema": "LoyaltyCard",
+      "description": "Reception-only guest loyalty cards (3 uses, open validity, 10% below previous guest stay price)."
+    },
+    "/admins/{adminUid}": {
+      "schema": "AdminUser",
+      "description": "Authorized app owner accounts."
+    }
+  }
+}

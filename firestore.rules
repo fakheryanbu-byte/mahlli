@@ -1,0 +1,896 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser()
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'fakheryanbu@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidTimeString(val) {
+      return val is string && val.matches('^([01]\\d|2[0-3]):[0-5]\\d$');
+    }
+
+    function isValidShiftWindow(win) {
+      return win is map
+        && win.keys().hasAll(['start', 'end'])
+        && win.keys().hasOnly(['start', 'end'])
+        && isValidTimeString(win.start)
+        && isValidTimeString(win.end);
+    }
+
+    function isValidShiftSettings(settings) {
+      return settings is map
+        && settings.keys().hasAll(['morning', 'evening'])
+        && settings.keys().hasOnly(['morning', 'evening'])
+        && isValidShiftWindow(settings.morning)
+        && isValidShiftWindow(settings.evening);
+    }
+
+    function isValidArchivedStats(stats) {
+      return stats is map
+        && stats.keys().hasAll(['loyaltyUsesCount', 'appUsesCount', 'guestsCount', 'loyaltyTotalAmount'])
+        && stats.keys().hasOnly(['loyaltyUsesCount', 'appUsesCount', 'guestsCount', 'loyaltyTotalAmount'])
+        && stats.loyaltyUsesCount is int && stats.loyaltyUsesCount >= 0 && stats.loyaltyUsesCount <= 10000000
+        && stats.appUsesCount is int && stats.appUsesCount >= 0 && stats.appUsesCount <= 10000000
+        && stats.guestsCount is int && stats.guestsCount >= 0 && stats.guestsCount <= 10000000
+        && stats.loyaltyTotalAmount is number && stats.loyaltyTotalAmount >= 0 && stats.loyaltyTotalAmount <= 1000000000;
+    }
+
+    function isValidLoyaltyCode(val) {
+      return val is string && val.size() >= 6 && val.size() <= 20 && val.matches('^[A-Z0-9-]+$');
+    }
+
+    function isLoyaltyCardDeletable(data) {
+      return data.usedCount >= data.maxUses || data.isActive == false;
+    }
+
+    function hasActiveLoyaltyEntitlementForCode(code) {
+      return code is string
+        && isValidLoyaltyCode(code)
+        && exists(/databases/$(database)/documents/loyalty_cards/$(code))
+        && get(/databases/$(database)/documents/loyalty_cards/$(code)).data.isActive == true
+        && get(/databases/$(database)/documents/loyalty_cards/$(code)).data.usedCount
+           < get(/databases/$(database)/documents/loyalty_cards/$(code)).data.maxUses;
+    }
+
+    function isCheckinSessionProtectedByLoyalty(data) {
+      return data.status != 'cancelled'
+        && (
+          (('issuedLoyaltyCode' in data) && hasActiveLoyaltyEntitlementForCode(data.issuedLoyaltyCode))
+          || (
+            ('appliedLoyaltyCode' in data)
+            && (!('issuedLoyaltyCode' in data) || data.appliedLoyaltyCode != data.issuedLoyaltyCode)
+            && hasActiveLoyaltyEntitlementForCode(data.appliedLoyaltyCode)
+          )
+        );
+    }
+
+    function isValidEmailHash(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidEmailRegistryEntry(data, emailHash) {
+      return data.keys().hasAll(['id', 'kind', 'hotelId', 'ownerUid', 'createdAt'])
+        && data.keys().hasOnly(['id', 'kind', 'hotelId', 'ownerUid', 'createdAt'])
+        && isValidEmailHash(emailHash)
+        && data.id == emailHash
+        && data.kind in ['hotel', 'management']
+        && data.hotelId is string && data.hotelId.size() >= 2 && data.hotelId.size() <= 128 && data.hotelId.matches('^[a-zA-Z0-9_-]+$')
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidHotelManagementAuth(data, hotelId) {
+      return data.keys().hasAll([
+          'hotelId', 'ownerUid', 'email', 'emailHash', 'passwordHash', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'hotelId', 'ownerUid', 'email', 'emailHash', 'passwordHash', 'createdAt', 'updatedAt'
+        ])
+        && data.hotelId == hotelId
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_-]+$')
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
+        && isValidEmailHash(data.emailHash)
+        && data.passwordHash is string
+        && data.passwordHash.size() == 168
+        && data.passwordHash.matches('^scrypt\\$[a-f0-9]{32}\\$[a-f0-9]{128}$');
+    }
+
+    match /hotels/{hotelId} {
+      // Single hotel lookup is open for guest QR check-in pages; listing is restricted to owner or admin.
+      allow get: if hotelId is string && hotelId.size() >= 2 && hotelId.size() <= 128;
+      allow list: if (isSignedIn() && resource.data.ownerUid == request.auth.uid) || isAdmin();
+
+      allow create: if isSignedIn()
+        && hotelId is string
+        && hotelId.size() >= 2
+        && hotelId.size() <= 128
+        && request.resource.data.keys().hasAll(['id', 'name', 'ownerUid'])
+        && request.resource.data.id == hotelId
+        && request.resource.data.ownerUid == request.auth.uid
+        && (
+          (request.resource.data.status == 'pending' && request.resource.data.isActive == false)
+          || (
+            hotelId == 'demo_hotel_1'
+            && ('email' in request.auth.token)
+            && request.auth.token.email is string
+            && request.auth.token.email.lower() == 'demo-hotel-1@mahli.app'
+            && request.resource.data.status == 'approved'
+            && request.resource.data.isActive == true
+          )
+        );
+
+      allow update: if isSignedIn()
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && (!('shiftSettings' in request.resource.data)
+          || request.resource.data.shiftSettings == null
+          || isValidShiftSettings(request.resource.data.shiftSettings))
+        && (!('archivedStats' in request.resource.data)
+          || request.resource.data.archivedStats == null
+          || isValidArchivedStats(request.resource.data.archivedStats))
+        && (
+          (resource.data.ownerUid == request.auth.uid
+            && request.resource.data.status == resource.data.status
+            && request.resource.data.isActive == resource.data.isActive)
+          || isAdmin()
+        );
+
+      allow delete: if isAdmin();
+
+      match /private/{docId} {
+        allow get: if isSignedIn()
+          && (docId == 'info' || docId == 'management')
+          && (get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerUid == request.auth.uid || isAdmin());
+
+        allow list: if false;
+
+        allow create: if isSignedIn()
+          && (
+            (docId == 'info'
+              && request.resource.data.keys().hasAll(['hotelId', 'ownerUid', 'email', 'ownerEmail', 'receptionPhone', 'updatedAt'])
+              && request.resource.data.keys().hasOnly(['hotelId', 'ownerUid', 'email', 'emailHash', 'ownerEmail', 'receptionPhone', 'updatedAt'])
+              && request.resource.data.hotelId == hotelId
+              && request.resource.data.ownerUid == request.auth.uid
+              && request.resource.data.email is string && request.resource.data.email.size() >= 5 && request.resource.data.email.size() <= 200
+              && request.resource.data.ownerEmail is string && request.resource.data.ownerEmail.size() >= 5 && request.resource.data.ownerEmail.size() <= 200
+              && request.resource.data.receptionPhone is string && request.resource.data.receptionPhone.size() >= 7 && request.resource.data.receptionPhone.size() <= 25
+              && (!('emailHash' in request.resource.data) || isValidEmailHash(request.resource.data.emailHash))
+              && existsAfter(/databases/$(database)/documents/hotels/$(hotelId)))
+            || (docId == 'management'
+              && isValidHotelManagementAuth(request.resource.data, hotelId)
+              && request.resource.data.ownerUid == request.auth.uid
+              && request.resource.data.createdAt == request.time
+              && request.resource.data.updatedAt == request.time
+              && get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerUid == request.auth.uid
+              && existsAfter(/databases/$(database)/documents/email_registry/$(request.resource.data.emailHash)))
+          );
+
+        allow update: if isSignedIn()
+          && (
+            (docId == 'info'
+              && request.resource.data.ownerUid == resource.data.ownerUid
+              && (get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerUid == request.auth.uid || isAdmin()))
+            || (docId == 'management'
+              && isValidHotelManagementAuth(request.resource.data, hotelId)
+              && request.resource.data.hotelId == resource.data.hotelId
+              && request.resource.data.ownerUid == resource.data.ownerUid
+              && request.resource.data.email == resource.data.email
+              && request.resource.data.emailHash == resource.data.emailHash
+              && request.resource.data.createdAt == resource.data.createdAt
+              && request.resource.data.updatedAt == request.time
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['passwordHash', 'updatedAt'])
+              && (get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerUid == request.auth.uid || isAdmin()))
+          );
+
+        allow delete: if isAdmin() && (docId == 'info' || docId == 'management');
+      }
+
+      function isHotelOwner() {
+        return isSignedIn()
+          && get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerUid == request.auth.uid;
+      }
+
+      function isValidIdString(val, minLen, maxLen) {
+        return val is string
+          && val.size() >= minLen
+          && val.size() <= maxLen
+          && val.matches('^[a-zA-Z0-9_-]+$');
+      }
+
+      function isValidWorkDaysList(arr) {
+        return arr is list
+          && arr.size() <= 7
+          && arr.hasOnly([0, 1, 2, 3, 4, 5, 6]);
+      }
+
+      function isValidHotelEmployee(data, empId) {
+        return data.keys().hasAll([
+            'id', 'hotelId', 'ownerUid', 'fullName', 'nationalId', 'mobileNumber',
+            'department', 'jobTitle', 'shiftType', 'shiftStart', 'shiftEnd',
+            'isActive', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'id', 'hotelId', 'ownerUid', 'fullName', 'nationalId', 'mobileNumber',
+            'department', 'jobTitle', 'shiftType', 'shiftStart', 'shiftEnd',
+            'workDays', 'startDate', 'birthDate', 'annualLeaveEntitlement', 'annualLeaveUsed', 'annualLeaveYear',
+            'isActive', 'createdAt', 'updatedAt'
+          ])
+          && isValidIdString(empId, 2, 128)
+          && data.id == empId
+          && data.hotelId == hotelId
+          && isValidIdString(data.ownerUid, 1, 128)
+          && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+          && data.nationalId is string && data.nationalId.size() >= 4 && data.nationalId.size() <= 30
+          && data.mobileNumber is string && data.mobileNumber.size() >= 7 && data.mobileNumber.size() <= 25 && data.mobileNumber.matches('^[0-9]+$')
+          && data.department in ['reception', 'housekeeping', 'security', 'maintenance', 'management', 'other']
+          && data.jobTitle is string && data.jobTitle.size() <= 100
+          && data.shiftType in ['morning', 'evening', 'night']
+          && isValidTimeString(data.shiftStart)
+          && isValidTimeString(data.shiftEnd)
+          && (!('workDays' in data) || isValidWorkDaysList(data.workDays))
+          && (!('startDate' in data) || (data.startDate is string && data.startDate.size() == 10 && data.startDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+          && (!('birthDate' in data) || (data.birthDate is string && data.birthDate.size() == 10 && data.birthDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+          && (!('annualLeaveEntitlement' in data) || (data.annualLeaveEntitlement is int && data.annualLeaveEntitlement >= 0 && data.annualLeaveEntitlement <= 365))
+          && (!('annualLeaveUsed' in data) || (data.annualLeaveUsed is int && data.annualLeaveUsed >= 0 && data.annualLeaveUsed <= 365))
+          && (!('annualLeaveYear' in data) || (data.annualLeaveYear is int && data.annualLeaveYear >= 2020 && data.annualLeaveYear <= 2100))
+          && (!('annualLeaveUsed' in data) || ('annualLeaveEntitlement' in data && data.annualLeaveUsed <= data.annualLeaveEntitlement))
+          && data.isActive is bool;
+      }
+
+      function isValidEmployeeWeekSchedule(data, schedId) {
+        return data.keys().hasAll([
+            'id', 'hotelId', 'ownerUid', 'employeeId', 'weekStartKey',
+            'workDays', 'shiftType', 'shiftStart', 'shiftEnd',
+            'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'id', 'hotelId', 'ownerUid', 'employeeId', 'weekStartKey',
+            'workDays', 'shiftType', 'shiftStart', 'shiftEnd',
+            'createdAt', 'updatedAt'
+          ])
+          && isValidIdString(schedId, 12, 150)
+          && data.id == schedId
+          && data.hotelId == hotelId
+          && isValidIdString(data.ownerUid, 1, 128)
+          && isValidIdString(data.employeeId, 2, 128)
+          && data.weekStartKey is string && data.weekStartKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+          && isValidWorkDaysList(data.workDays)
+          && data.shiftType in ['morning', 'evening', 'night']
+          && isValidTimeString(data.shiftStart)
+          && isValidTimeString(data.shiftEnd);
+      }
+
+      function isValidWeeklyShiftSchedule(data, schedId) {
+        return data.keys().hasAll([
+            'id', 'hotelId', 'ownerUid', 'weekStartKey', 'weekEndKey',
+            'status', 'shifts', 'assignments',
+            'approvedAt', 'approvedByName', 'approvedByEmail', 'approvedByUid',
+            'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'id', 'hotelId', 'ownerUid', 'weekStartKey', 'weekEndKey',
+            'status', 'shifts', 'assignments',
+            'approvedAt', 'approvedByName', 'approvedByEmail', 'approvedByUid',
+            'createdAt', 'updatedAt'
+          ])
+          && schedId is string
+          && schedId.matches('^week_\\d{4}-\\d{2}-\\d{2}$')
+          && data.id == schedId
+          && data.hotelId == hotelId
+          && isValidIdString(data.ownerUid, 1, 128)
+          && data.weekStartKey is string && data.weekStartKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+          && data.weekEndKey is string && data.weekEndKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+          && data.status in ['draft', 'approved']
+          && isValidShiftSettings(data.shifts)
+          && data.assignments is map
+          && data.assignments.size() <= 7
+          && (
+            (data.status == 'draft'
+              && data.approvedAt == null
+              && data.approvedByName == null
+              && data.approvedByEmail == null
+              && data.approvedByUid == null)
+            || (data.status == 'approved'
+              && data.approvedAt is timestamp
+              && data.approvedByName is string
+              && data.approvedByName.size() >= 1
+              && data.approvedByName.size() <= 120
+              && (data.approvedByEmail == null || (data.approvedByEmail is string && data.approvedByEmail.size() <= 200))
+              && data.approvedByUid is string
+              && data.approvedByUid.size() >= 1
+              && data.approvedByUid.size() <= 128)
+          );
+      }
+
+      function isValidEmployeeAttendance(data, recId) {
+        return data.keys().hasAll([
+            'id', 'hotelId', 'ownerUid', 'employeeId', 'employeeName', 'department',
+            'shiftType', 'shiftStart', 'shiftEnd', 'dateKey', 'status',
+            'checkInAt', 'checkOutAt', 'checkInTime', 'checkOutTime',
+            'notes',
+            'workedMinutes', 'lateMinutes', 'earlyLeaveMinutes', 'overtimeMinutes',
+            'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'id', 'hotelId', 'ownerUid', 'employeeId', 'employeeName', 'department',
+            'shiftType', 'shiftStart', 'shiftEnd', 'dateKey', 'status',
+            'leaveType', 'leaveRequestId',
+            'checkInAt', 'checkOutAt', 'checkInTime', 'checkOutTime',
+            'notes',
+            'workedMinutes', 'lateMinutes', 'earlyLeaveMinutes', 'overtimeMinutes',
+            'createdAt', 'updatedAt'
+          ])
+          && isValidIdString(recId, 12, 150)
+          && data.id == recId
+          && data.hotelId == hotelId
+          && isValidIdString(data.ownerUid, 1, 128)
+          && isValidIdString(data.employeeId, 2, 128)
+          && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120
+          && data.department in ['reception', 'housekeeping', 'security', 'maintenance', 'management', 'other']
+          && data.shiftType in ['morning', 'evening', 'night']
+          && isValidTimeString(data.shiftStart)
+          && isValidTimeString(data.shiftEnd)
+          && data.dateKey is string && data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+          && data.status in ['present', 'absent', 'leave', 'permission']
+          && (!('leaveType' in data) || data.leaveType == null || data.leaveType in ['annual', 'sick', 'special'])
+          && (!('leaveRequestId' in data) || data.leaveRequestId == null || isValidIdString(data.leaveRequestId, 6, 128))
+          && (data.checkInAt == null || data.checkInAt is timestamp)
+          && (data.checkOutAt == null || data.checkOutAt is timestamp)
+          && (data.checkInTime == null || isValidTimeString(data.checkInTime))
+          && (data.checkOutTime == null || isValidTimeString(data.checkOutTime))
+          && data.notes is string && data.notes.size() <= 500
+          && data.workedMinutes is int && data.workedMinutes >= 0 && data.workedMinutes <= 1440
+          && data.lateMinutes is int && data.lateMinutes >= 0 && data.lateMinutes <= 1440
+          && data.earlyLeaveMinutes is int && data.earlyLeaveMinutes >= 0 && data.earlyLeaveMinutes <= 1440
+          && data.overtimeMinutes is int && data.overtimeMinutes >= 0 && data.overtimeMinutes <= 1440;
+      }
+
+      function isValidEmployeeLeaveRequest(data, reqId) {
+        return data.keys().hasAll([
+            'id', 'hotelId', 'ownerUid', 'employeeId', 'employeeName', 'department',
+            'year', 'startDate', 'endDate', 'daysCount', 'workDateKeys',
+            'notes', 'status', 'createdAt', 'updatedAt', 'cancelledAt'
+          ])
+          && data.keys().hasOnly([
+            'id', 'hotelId', 'ownerUid', 'employeeId', 'employeeName', 'department',
+            'leaveType', 'year', 'startDate', 'endDate', 'daysCount', 'workDateKeys',
+            'notes', 'status', 'createdAt', 'updatedAt', 'approvedAt', 'rejectedAt', 'cancelledAt'
+          ])
+          && isValidIdString(reqId, 6, 128)
+          && data.id == reqId
+          && data.hotelId == hotelId
+          && isValidIdString(data.ownerUid, 1, 128)
+          && isValidIdString(data.employeeId, 2, 128)
+          && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120
+          && data.department in ['reception', 'housekeeping', 'security', 'maintenance', 'management', 'other']
+          && (!('leaveType' in data) || data.leaveType in ['annual', 'sick'])
+          && data.year is int && data.year >= 2020 && data.year <= 2100
+          && data.startDate is string && data.startDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+          && data.endDate is string && data.endDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+          && data.daysCount is int && data.daysCount >= 1 && data.daysCount <= 60
+          && data.workDateKeys is list
+          && data.workDateKeys.size() == data.daysCount
+          && data.workDateKeys.size() <= 60
+          && data.workDateKeys[0] is string
+          && data.workDateKeys[0].matches('^\\d{4}-\\d{2}-\\d{2}$')
+          && data.notes is string && data.notes.size() <= 500
+          && data.status in ['pending', 'approved', 'rejected', 'cancelled']
+          && (!('approvedAt' in data) || data.approvedAt == null || data.approvedAt is timestamp)
+          && (!('rejectedAt' in data) || data.rejectedAt == null || data.rejectedAt is timestamp)
+          && (data.cancelledAt == null || data.cancelledAt is timestamp);
+      }
+
+      function isValidShiftReportTasks(tasks) {
+        return tasks is map
+          && tasks.keys().hasAll([
+            'contactBookingGuests',
+            'followUpRoomCleaning',
+            'followUpStaffUniforms',
+            'receivedCustody'
+          ])
+          && tasks.keys().hasOnly([
+            'contactBookingGuests',
+            'followUpRoomCleaning',
+            'followUpStaffUniforms',
+            'receivedCustody'
+          ])
+          && tasks.contactBookingGuests is bool
+          && tasks.followUpRoomCleaning is bool
+          && tasks.followUpStaffUniforms is bool
+          && tasks.receivedCustody is bool;
+      }
+
+      function isValidShiftReport(data, reportId) {
+        return data.keys().hasAll([
+            'id', 'hotelId', 'ownerUid', 'employeeId', 'employeeName',
+            'dateKey', 'shiftType', 'contractsCount', 'cashAmount', 'networkAmount',
+            'tasks', 'custodyAmount', 'custodyFromEmployee', 'handoverTasks',
+            'nextEmployeeName', 'notes', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'id', 'hotelId', 'ownerUid', 'employeeId', 'employeeName',
+            'dateKey', 'shiftType', 'contractsCount', 'cashAmount', 'networkAmount',
+            'tasks', 'custodyAmount', 'custodyFromEmployee', 'handoverTasks',
+            'nextEmployeeName', 'notes', 'createdAt', 'updatedAt'
+          ])
+          && isValidIdString(reportId, 6, 128)
+          && data.id == reportId
+          && data.hotelId == hotelId
+          && isValidIdString(data.ownerUid, 1, 128)
+          && (data.employeeId == null || isValidIdString(data.employeeId, 2, 128))
+          && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120
+          && data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+          && data.shiftType in ['morning', 'evening', 'night']
+          && data.contractsCount is int && data.contractsCount >= 0 && data.contractsCount <= 10000
+          && data.cashAmount is number && data.cashAmount >= 0 && data.cashAmount <= 10000000
+          && data.networkAmount is number && data.networkAmount >= 0 && data.networkAmount <= 10000000
+          && isValidShiftReportTasks(data.tasks)
+          && data.custodyAmount is number && data.custodyAmount >= 0 && data.custodyAmount <= 10000000
+          && data.custodyFromEmployee is string && data.custodyFromEmployee.size() <= 120
+          && data.handoverTasks is string && data.handoverTasks.size() <= 2000
+          && data.nextEmployeeName is string && data.nextEmployeeName.size() <= 120
+          && data.notes is string && data.notes.size() <= 2000;
+      }
+
+      match /employees/{employeeId} {
+        allow get: if isHotelOwner() || isAdmin();
+        allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+        allow create: if (
+            (isHotelOwner() && request.resource.data.ownerUid == request.auth.uid)
+            || (isAdmin() && request.resource.data.ownerUid == get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerUid)
+          )
+          && isValidHotelEmployee(request.resource.data, employeeId)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+
+        allow update: if (
+            (isHotelOwner() && resource.data.ownerUid == request.auth.uid)
+            || isAdmin()
+          )
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.hotelId == resource.data.hotelId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
+          && isValidHotelEmployee(request.resource.data, employeeId);
+
+        allow delete: if isHotelOwner() || isAdmin();
+      }
+
+      match /schedules/{scheduleId} {
+        allow get: if isHotelOwner() || isAdmin();
+        allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+        allow create: if (
+            (isHotelOwner() && request.resource.data.ownerUid == request.auth.uid)
+            || (isAdmin() && request.resource.data.ownerUid == get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerUid)
+          )
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && (
+            (scheduleId.matches('^week_\\d{4}-\\d{2}-\\d{2}$')
+              && isValidWeeklyShiftSchedule(request.resource.data, scheduleId)
+              && (
+                request.resource.data.status == 'draft'
+                || (request.resource.data.status == 'approved'
+                  && request.resource.data.approvedAt == request.time
+                  && request.resource.data.approvedByUid == request.auth.uid)
+              ))
+            || (!scheduleId.matches('^week_\\d{4}-\\d{2}-\\d{2}$')
+              && isValidEmployeeWeekSchedule(request.resource.data, scheduleId))
+          );
+
+        allow update: if (
+            (isHotelOwner() && resource.data.ownerUid == request.auth.uid)
+            || isAdmin()
+          )
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.hotelId == resource.data.hotelId
+          && request.resource.data.weekStartKey == resource.data.weekStartKey
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
+          && (
+            (scheduleId.matches('^week_\\d{4}-\\d{2}-\\d{2}$')
+              && isValidWeeklyShiftSchedule(request.resource.data, scheduleId)
+              && request.resource.data.weekEndKey == resource.data.weekEndKey
+              && (
+                (resource.data.status == 'draft'
+                  && (
+                    request.resource.data.status == 'draft'
+                    || (request.resource.data.status == 'approved'
+                      && request.resource.data.approvedAt == request.time
+                      && request.resource.data.approvedByUid == request.auth.uid)
+                  ))
+                || (resource.data.status == 'approved'
+                  && request.resource.data.status == 'draft'
+                  && request.resource.data.shifts == resource.data.shifts
+                  && request.resource.data.assignments == resource.data.assignments)
+              ))
+            || (!scheduleId.matches('^week_\\d{4}-\\d{2}-\\d{2}$')
+              && request.resource.data.employeeId == resource.data.employeeId
+              && isValidEmployeeWeekSchedule(request.resource.data, scheduleId))
+          );
+
+        allow delete: if (isHotelOwner() || isAdmin())
+          && (!('status' in resource.data) || resource.data.status != 'approved');
+      }
+
+      match /attendance/{recordId} {
+        allow get: if isHotelOwner() || isAdmin();
+        allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+        allow create: if (
+            (isHotelOwner() && request.resource.data.ownerUid == request.auth.uid)
+            || (isAdmin() && request.resource.data.ownerUid == get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerUid)
+          )
+          && isValidEmployeeAttendance(request.resource.data, recordId)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+
+        allow update: if (
+            (isHotelOwner() && resource.data.ownerUid == request.auth.uid)
+            || isAdmin()
+          )
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.hotelId == resource.data.hotelId
+          && request.resource.data.employeeId == resource.data.employeeId
+          && request.resource.data.dateKey == resource.data.dateKey
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
+          && isValidEmployeeAttendance(request.resource.data, recordId);
+
+        allow delete: if isHotelOwner() || isAdmin();
+      }
+
+      match /leave_requests/{requestId} {
+        allow get: if isHotelOwner() || isAdmin();
+        allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+        allow create: if (
+            (isHotelOwner() && request.resource.data.ownerUid == request.auth.uid)
+            || (isAdmin() && request.resource.data.ownerUid == get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerUid)
+          )
+          && isValidEmployeeLeaveRequest(request.resource.data, requestId)
+          && ('leaveType' in request.resource.data)
+          && request.resource.data.leaveType in ['annual', 'sick']
+          && (
+            (request.resource.data.status == 'pending'
+              && (!('approvedAt' in request.resource.data) || request.resource.data.approvedAt == null)
+              && (!('rejectedAt' in request.resource.data) || request.resource.data.rejectedAt == null))
+            || (request.resource.data.status == 'approved'
+              && request.resource.data.approvedAt == request.time
+              && (!('rejectedAt' in request.resource.data) || request.resource.data.rejectedAt == null))
+          )
+          && request.resource.data.cancelledAt == null
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+
+        allow update: if isValidEmployeeLeaveRequest(request.resource.data, requestId)
+          && (
+            (isHotelOwner() && resource.data.ownerUid == request.auth.uid)
+            || isAdmin()
+          )
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.hotelId == resource.data.hotelId
+          && request.resource.data.employeeId == resource.data.employeeId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
+          && (
+            (resource.data.status == 'pending'
+              && request.resource.data.status == 'approved'
+              && request.resource.data.approvedAt == request.time
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'approvedAt', 'updatedAt']))
+            || (resource.data.status == 'pending'
+              && request.resource.data.status == 'rejected'
+              && request.resource.data.rejectedAt == request.time
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'rejectedAt', 'updatedAt']))
+            || (resource.data.status == 'approved'
+              && request.resource.data.status == 'cancelled'
+              && request.resource.data.cancelledAt == request.time
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt', 'updatedAt']))
+          );
+
+        allow delete: if isHotelOwner() || isAdmin();
+      }
+
+      match /shift_reports/{reportId} {
+        allow get: if isValidIdString(reportId, 6, 128) && (isHotelOwner() || isAdmin());
+        allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+        allow create: if isValidShiftReport(request.resource.data, reportId)
+          && (
+            (isHotelOwner() && request.resource.data.ownerUid == request.auth.uid)
+            || (isAdmin() && request.resource.data.ownerUid == get(/databases/$(database)/documents/hotels/$(hotelId)).data.ownerUid)
+          )
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+
+        // Immutable once submitted: reports cannot be edited or deleted after sending.
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    match /checkin_sessions/{sessionId} {
+      // Unauthenticated guests can create a session without strict field checks and track their own session by UUID;
+      // listing, updates, and deletion are restricted to signed-in hotel owners/admins.
+      allow get: if isSignedIn()
+        || (sessionId is string && sessionId.size() >= 8 && sessionId.size() <= 128);
+      allow list: if isSignedIn()
+        && (resource.data.hotelOwnerUid == request.auth.uid || isAdmin());
+
+      allow create: if sessionId is string
+        && sessionId.size() >= 2
+        && sessionId.size() <= 128
+        && request.resource.data.keys().hasAll(['id', 'hotelId', 'status'])
+        && request.resource.data.id == sessionId
+        && request.resource.data.hotelId is string
+        && request.resource.data.hotelId.size() >= 2
+        && request.resource.data.status == 'pending';
+
+      allow update: if isSignedIn()
+        && (resource.data.hotelOwnerUid == request.auth.uid || isAdmin())
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.hotelId == resource.data.hotelId;
+
+      allow delete: if isSignedIn()
+        && sessionId is string
+        && sessionId.size() >= 2
+        && sessionId.size() <= 128
+        && sessionId.matches('^[a-zA-Z0-9_-]+$')
+        && (
+          (resource.data.hotelOwnerUid == request.auth.uid
+            && resource.data.hotelId is string
+            && resource.data.hotelId.size() >= 2
+            && resource.data.hotelId.size() <= 128
+            && exists(/databases/$(database)/documents/hotels/$(resource.data.hotelId))
+            && get(/databases/$(database)/documents/hotels/$(resource.data.hotelId)).data.ownerUid == request.auth.uid)
+          || isAdmin()
+        )
+        && !isCheckinSessionProtectedByLoyalty(resource.data);
+    }
+
+    function isValidHotelScheduleDocId(scheduleId) {
+      return scheduleId is string
+        && scheduleId.size() >= 16
+        && scheduleId.size() <= 160
+        && scheduleId.matches('^[a-zA-Z0-9_-]+_(week|month)_\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidHotelSchedulePeriodItem(item, expectedNum) {
+      return item is map
+        && item.keys().hasAll(['periodNumber', 'name', 'startTime', 'endTime'])
+        && item.keys().hasOnly(['periodNumber', 'name', 'startTime', 'endTime'])
+        && item.periodNumber == expectedNum
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 80
+        && isValidTimeString(item.startTime)
+        && isValidTimeString(item.endTime);
+    }
+
+    function isValidHotelScheduleAssignmentItem(item) {
+      return item is map
+        && item.keys().hasAll(['date', 'periodNumber', 'employeeIds'])
+        && item.keys().hasOnly(['date', 'periodNumber', 'employeeIds'])
+        && item.date is string && item.date.size() == 10 && item.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && item.periodNumber in [1, 2, 3]
+        && item.employeeIds is list
+        && item.employeeIds.size() <= 50
+        && (item.employeeIds.size() == 0 || (item.employeeIds[0] is string && item.employeeIds[0].size() >= 2 && item.employeeIds[0].size() <= 128));
+    }
+
+    function isValidHotelSchedule(data, scheduleId) {
+      return data.keys().hasAll([
+          'id', 'hotelId', 'ownerUid', 'viewType', 'periodStartKey', 'periodEndKey',
+          'periods', 'assignments', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'hotelId', 'ownerUid', 'viewType', 'periodStartKey', 'periodEndKey',
+          'periods', 'assignments', 'createdAt', 'updatedAt'
+        ])
+        && isValidHotelScheduleDocId(scheduleId)
+        && data.id == scheduleId
+        && data.hotelId is string && data.hotelId.size() >= 2 && data.hotelId.size() <= 128 && data.hotelId.matches('^[a-zA-Z0-9_-]+$')
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_-]+$')
+        && data.viewType in ['weekly', 'monthly']
+        && data.periodStartKey is string && data.periodStartKey.size() == 10 && data.periodStartKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.periodEndKey is string && data.periodEndKey.size() == 10 && data.periodEndKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && (
+          (data.viewType == 'weekly' && scheduleId == data.hotelId + '_week_' + data.periodStartKey)
+          || (data.viewType == 'monthly' && scheduleId == data.hotelId + '_month_' + data.periodStartKey)
+        )
+        && data.periods is list
+        && data.periods.size() == 3
+        && isValidHotelSchedulePeriodItem(data.periods[0], 1)
+        && isValidHotelSchedulePeriodItem(data.periods[1], 2)
+        && isValidHotelSchedulePeriodItem(data.periods[2], 3)
+        && data.assignments is list
+        && data.assignments.size() <= 93
+        && (data.assignments.size() == 0 || isValidHotelScheduleAssignmentItem(data.assignments[0]));
+    }
+
+    match /hotelSchedules/{scheduleId} {
+      allow get: if isSignedIn()
+        && isValidHotelScheduleDocId(scheduleId)
+        && (
+          isAdmin()
+          || (resource != null && resource.data.ownerUid == request.auth.uid)
+          || (
+            resource == null
+            && exists(/databases/$(database)/documents/hotels/$(scheduleId.split('_week_')[0].split('_month_')[0]))
+            && get(/databases/$(database)/documents/hotels/$(scheduleId.split('_week_')[0].split('_month_')[0])).data.ownerUid == request.auth.uid
+          )
+        );
+
+      allow list: if isSignedIn()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn()
+        && isValidHotelSchedule(request.resource.data, scheduleId)
+        && exists(/databases/$(database)/documents/hotels/$(request.resource.data.hotelId))
+        && (
+          (request.resource.data.ownerUid == request.auth.uid
+            && get(/databases/$(database)/documents/hotels/$(request.resource.data.hotelId)).data.ownerUid == request.auth.uid)
+          || (isAdmin()
+            && request.resource.data.ownerUid == get(/databases/$(database)/documents/hotels/$(request.resource.data.hotelId)).data.ownerUid)
+        )
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidHotelSchedule(request.resource.data, scheduleId)
+        && (
+          (resource.data.ownerUid == request.auth.uid
+            && get(/databases/$(database)/documents/hotels/$(resource.data.hotelId)).data.ownerUid == request.auth.uid)
+          || isAdmin()
+        )
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.hotelId == resource.data.hotelId
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.viewType == resource.data.viewType
+        && request.resource.data.periodStartKey == resource.data.periodStartKey
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'periodEndKey', 'periods', 'assignments', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn()
+        && isValidHotelScheduleDocId(scheduleId)
+        && (
+          (resource.data.ownerUid == request.auth.uid
+            && get(/databases/$(database)/documents/hotels/$(resource.data.hotelId)).data.ownerUid == request.auth.uid)
+          || isAdmin()
+        );
+    }
+
+    match /email_registry/{emailHash} {
+      // Zero-PII unique email reservation table (SHA-256 hex digest IDs only; listing is strictly forbidden).
+      allow get: if isSignedIn() && isValidEmailHash(emailHash);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidEmailHash(emailHash)
+        && isValidEmailRegistryEntry(request.resource.data, emailHash)
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/hotels/$(request.resource.data.hotelId))
+        && getAfter(/databases/$(database)/documents/hotels/$(request.resource.data.hotelId)).data.ownerUid == request.auth.uid;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidEmailHash(emailHash);
+    }
+
+    function isValidLoyaltyCard(data, cardCode) {
+      return data.keys().hasAll([
+          'code', 'hotelId', 'hotelName', 'ownerUid', 'sourceSessionId',
+          'issuerGuestName', 'referencePrice', 'discountPercent',
+          'maxUses', 'usedCount', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'hotelId', 'hotelName', 'ownerUid', 'sourceSessionId',
+          'issuerGuestName', 'referencePrice', 'discountPercent',
+          'maxUses', 'usedCount', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && isValidLoyaltyCode(cardCode)
+        && data.code == cardCode
+        && data.hotelId is string && data.hotelId.size() >= 2 && data.hotelId.size() <= 128 && data.hotelId.matches('^[a-zA-Z0-9_-]+$')
+        && data.hotelName is string && data.hotelName.size() >= 1 && data.hotelName.size() <= 150
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_-]+$')
+        && data.sourceSessionId is string && data.sourceSessionId.size() >= 2 && data.sourceSessionId.size() <= 128 && data.sourceSessionId.matches('^[a-zA-Z0-9_-]+$')
+        && data.issuerGuestName is string && data.issuerGuestName.size() >= 1 && data.issuerGuestName.size() <= 120
+        && data.referencePrice is number && data.referencePrice > 0 && data.referencePrice <= 1000000
+        && data.discountPercent is int && data.discountPercent >= 1 && data.discountPercent <= 50
+        && data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 10
+        && data.usedCount is int && data.usedCount >= 0 && data.usedCount <= data.maxUses
+        && data.isActive is bool;
+    }
+
+    match /loyalty_cards/{cardCode} {
+      // Single-card lookup by exact unguessable code is allowed for QR guests to validate a loyalty discount;
+      // listing is strictly restricted to the owning hotel account or app admin.
+      allow get: if isValidLoyaltyCode(cardCode);
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn()
+        && isValidLoyaltyCard(request.resource.data, cardCode)
+        && request.resource.data.usedCount == 0
+        && request.resource.data.isActive == true
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && exists(/databases/$(database)/documents/hotels/$(request.resource.data.hotelId))
+        && (
+          (request.resource.data.ownerUid == request.auth.uid
+            && get(/databases/$(database)/documents/hotels/$(request.resource.data.hotelId)).data.ownerUid == request.auth.uid)
+          || (isAdmin()
+            && request.resource.data.ownerUid == get(/databases/$(database)/documents/hotels/$(request.resource.data.hotelId)).data.ownerUid)
+        );
+
+      allow update: if isSignedIn()
+        && isValidLoyaltyCard(request.resource.data, cardCode)
+        && request.resource.data.code == resource.data.code
+        && request.resource.data.hotelId == resource.data.hotelId
+        && request.resource.data.hotelName == resource.data.hotelName
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.sourceSessionId == resource.data.sourceSessionId
+        && request.resource.data.issuerGuestName == resource.data.issuerGuestName
+        && request.resource.data.referencePrice == resource.data.referencePrice
+        && request.resource.data.discountPercent == resource.data.discountPercent
+        && request.resource.data.maxUses == resource.data.maxUses
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.usedCount >= resource.data.usedCount
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedCount', 'isActive', 'updatedAt'])
+        && (
+          (resource.data.ownerUid == request.auth.uid
+            && get(/databases/$(database)/documents/hotels/$(resource.data.hotelId)).data.ownerUid == request.auth.uid)
+          || isAdmin()
+        );
+
+      allow delete: if isSignedIn()
+        && isValidLoyaltyCode(cardCode)
+        && isLoyaltyCardDeletable(resource.data)
+        && (
+          (resource.data.ownerUid == request.auth.uid
+            && exists(/databases/$(database)/documents/hotels/$(resource.data.hotelId))
+            && get(/databases/$(database)/documents/hotels/$(resource.data.hotelId)).data.ownerUid == request.auth.uid)
+          || isAdmin()
+        );
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isBootstrappedAdmin() || (isVerifiedUser() && request.auth.uid == adminUid);
+      allow list: if isBootstrappedAdmin();
+      allow create: if isBootstrappedAdmin()
+        && request.resource.data.keys().hasAll(['uid', 'email', 'addedAt'])
+        && request.resource.data.uid == adminUid;
+      allow update: if false;
+      allow delete: if isBootstrappedAdmin();
+    }
+  }
+}
