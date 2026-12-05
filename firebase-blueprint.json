@@ -76,6 +76,10 @@
         "archivedStats": {
           "type": "object",
           "description": "Cumulative archived efficiency metrics preserved when eligible guest sessions or exhausted loyalty cards are cleared (loyaltyUsesCount, appUsesCount, guestsCount, loyaltyTotalAmount)."
+        },
+        "rooms": {
+          "type": "array",
+          "description": "Ordered list of configured hotel room numbers (up to 1000 unique strings, 1-20 chars each) used for error-free dropdown selection at reception."
         }
       },
       "required": ["id", "name", "ownerUid", "status", "isActive", "expiresAt", "createdAt", "updatedAt"]

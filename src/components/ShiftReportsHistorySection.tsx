@@ -26,6 +26,9 @@ import {
 interface ShiftReportsHistorySectionProps {
   hotel: HotelWithPrivate;
   shiftReports: EmployeeShiftReportRecord[];
+  hotelNameById?: Record<string, string>;
+  hotelPhoneById?: Record<string, string>;
+  showBranchTag?: boolean;
   title?: string;
   description?: string;
   compactWrapper?: boolean;
@@ -36,6 +39,9 @@ interface ShiftReportsHistorySectionProps {
 export function ShiftReportsHistorySection({
   hotel,
   shiftReports,
+  hotelNameById,
+  hotelPhoneById,
+  showBranchTag = false,
   title,
   description,
   compactWrapper = false,
@@ -248,9 +254,14 @@ export function ShiftReportsHistorySection({
               const reportTotal =
                 Math.round((report.cashAmount + report.networkAmount) * 100) / 100;
               const weekdayName = getWeekdayNameForDateKey(report.dateKey, lang);
+              const branchName =
+                (report.hotelId && hotelNameById?.[report.hotelId]) || hotel.name;
+              const branchPhone =
+                (report.hotelId && hotelPhoneById?.[report.hotelId]) ||
+                hotel.receptionPhone;
               const whatsappUrl = buildShiftReportWhatsAppUrl({
-                hotelName: hotel.name,
-                hotelPhone: hotel.receptionPhone,
+                hotelName: branchName,
+                hotelPhone: branchPhone,
                 report,
                 lang,
               });
@@ -263,7 +274,7 @@ export function ShiftReportsHistorySection({
 
               return (
                 <article
-                  key={report.id}
+                  key={`${report.hotelId}:${report.id}`}
                   className="rounded-2xl border border-[#2C2C2C]/10 bg-[#FFFFFF] p-4 shadow-xs"
                 >
                   {/* Card Top Row */}
@@ -273,6 +284,11 @@ export function ShiftReportsHistorySection({
                         <h5 className="text-base font-bold text-[#2C2C2C]">
                           {report.employeeName}
                         </h5>
+                        {showBranchTag && branchName && (
+                          <span className="rounded-lg border border-[#2C2C2C]/12 bg-[#F4EFEA] px-2 py-0.5 text-[11px] font-bold text-[#2C2C2C]">
+                            {branchName}
+                          </span>
+                        )}
                         <span className="rounded-lg border border-[#C58B6D]/35 bg-[#E8A588]/20 px-2 py-0.5 text-[11px] font-bold text-[#8C5338]">
                           {shiftLabelMap[report.shiftType]}
                         </span>

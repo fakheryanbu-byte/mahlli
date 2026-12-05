@@ -117,6 +117,12 @@ service cloud.firestore {
         && data.passwordHash.matches('^scrypt\\$[a-f0-9]{32}\\$[a-f0-9]{128}$');
     }
 
+    function isValidHotelRoomsList(arr) {
+      return arr is list
+        && arr.size() <= 1000
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 20));
+    }
+
     function isValidHotelDocument(data, hotelId) {
       return hotelId is string
         && hotelId.size() >= 2
@@ -127,7 +133,7 @@ service cloud.firestore {
           'id', 'name', 'ownerUid', 'status', 'isActive',
           'expiresAt', 'createdAt', 'updatedAt',
           'termsText', 'welcomeTemplate', 'cardBadgeImage', 'cardBadgeShape',
-          'shiftSettings', 'archivedStats'
+          'shiftSettings', 'archivedStats', 'rooms'
         ])
         && data.id == hotelId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
@@ -140,7 +146,8 @@ service cloud.firestore {
         && (!('cardBadgeImage' in data) || data.cardBadgeImage == null || (data.cardBadgeImage is string && data.cardBadgeImage.size() <= 120000))
         && (!('cardBadgeShape' in data) || data.cardBadgeShape == null || data.cardBadgeShape in ['circle', 'square', 'rectangle'])
         && (!('shiftSettings' in data) || data.shiftSettings == null || isValidShiftSettings(data.shiftSettings))
-        && (!('archivedStats' in data) || data.archivedStats == null || isValidArchivedStats(data.archivedStats));
+        && (!('archivedStats' in data) || data.archivedStats == null || isValidArchivedStats(data.archivedStats))
+        && (!('rooms' in data) || isValidHotelRoomsList(data.rooms));
     }
 
     function isValidHotelPrivateInfo(data, hotelId) {
@@ -194,13 +201,13 @@ service cloud.firestore {
               : request.resource.data.expiresAt == resource.data.expiresAt)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'name', 'termsText', 'welcomeTemplate', 'cardBadgeImage',
-              'cardBadgeShape', 'shiftSettings', 'archivedStats', 'updatedAt'
+              'cardBadgeShape', 'shiftSettings', 'archivedStats', 'rooms', 'updatedAt'
             ]))
           || (isAdmin()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'name', 'status', 'isActive', 'expiresAt', 'termsText',
               'welcomeTemplate', 'cardBadgeImage', 'cardBadgeShape',
-              'shiftSettings', 'archivedStats', 'updatedAt'
+              'shiftSettings', 'archivedStats', 'rooms', 'updatedAt'
             ]))
         );
 

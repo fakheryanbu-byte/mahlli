@@ -69,6 +69,11 @@ import {
   exportMonthlyAttendanceToPdf,
 } from '../utils/attendanceExport';
 import { DEFAULT_SAUDI_DIAL_CODE, normalizeHotelPhoneToWhatsApp } from '../utils/documentRules';
+import {
+  buildHotelNameMap,
+  buildHotelPhoneMap,
+  resolveTargetHotelId,
+} from '../utils/multiHotelHr';
 import { PhoneNumberInput } from './PhoneNumberInput';
 import { ShiftReportsHistorySection } from './ShiftReportsHistorySection';
 
@@ -81,6 +86,10 @@ export type ManagementSubTab =
 
 interface HotelManagementHubProps {
   hotel: HotelWithPrivate;
+  ownerHotels?: HotelWithPrivate[];
+  hrHotelScope?: 'all' | 'single';
+  onChangeHrHotelScope?: (scope: 'all' | 'single') => void;
+  onSelectHotelId?: (hotelId: string) => void;
   ownerUid: string;
   employees: HotelEmployeeRecord[];
   attendanceRecords: EmployeeAttendanceRecord[];
@@ -104,6 +113,7 @@ interface HotelManagementHubProps {
 }
 
 interface EmployeeFormState {
+  hotelId: string;
   fullName: string;
   nationalId: string;
   birthDate: string;
@@ -113,6 +123,7 @@ interface EmployeeFormState {
 }
 
 const INITIAL_EMPLOYEE_FORM: EmployeeFormState = {
+  hotelId: '',
   fullName: '',
   nationalId: '',
   birthDate: '',
@@ -132,6 +143,10 @@ const DEPARTMENTS: EmployeeDepartment[] = [
 
 export function HotelManagementHub({
   hotel,
+  ownerHotels,
+  hrHotelScope = 'single',
+  onChangeHrHotelScope,
+  onSelectHotelId,
   ownerUid,
   employees,
   attendanceRecords,
@@ -169,6 +184,41 @@ export function HotelManagementHub({
   const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
   const currentMonthKey = useMemo(() => toLocalMonthKey(new Date()), []);
   const isApproved = hotel.status === 'approved';
+  const allOwnerHotels = useMemo(
+    () => (ownerHotels && ownerHotels.length > 0 ? ownerHotels : [hotel]),
+    [ownerHotels, hotel]
+  );
+  const approvedHotels = useMemo(
+    () => allOwnerHotels.filter((h) => h.status === 'approved'),
+    [allOwnerHotels]
+  );
+  const isAllHotelsScope = hrHotelScope === 'all' && approvedHotels.length > 1;
+  const hasOperationalHrScope = isAllHotelsScope
+    ? approvedHotels.length > 0
+    : isApproved;
+  const hotelNameById = useMemo(
+    () => buildHotelNameMap(allOwnerHotels),
+    [allOwnerHotels]
+  );
+  const hotelPhoneById = useMemo(
+    () => buildHotelPhoneMap(allOwnerHotels),
+    [allOwnerHotels]
+  );
+  const employeeHotelIdById = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const emp of employees) {
+      map[emp.id] = emp.hotelId;
+    }
+    return map;
+  }, [employees]);
+  const effectiveReportHotelName = isAllHotelsScope
+    ? `${t.mgmtHrScopeAllHotels} (${approvedHotels.length})`
+    : hotel.name;
+  const formatEmpOptionLabel = (emp: HotelEmployeeRecord) => {
+    if (!isAllHotelsScope) return emp.fullName;
+    const branch = hotelNameById[emp.hotelId];
+    return branch ? `${emp.fullName} — ${branch}` : emp.fullName;
+  };
 
   // Employee CRUD state
   const [isEmployeeFormOpen, setIsEmployeeFormOpen] = useState(false);
@@ -348,8 +398,11 @@ export function HotelManagementHub({
   }, [leaveRequests, leaveFilterEmployeeId, leaveFilterStatus]);
 
   const openAddEmployeeForm = () => {
+    const defaultHotelId = isApproved
+      ? hotel.id
+      : (approvedHotels[0]?.id ?? hotel.id);
     setEditingEmployeeId(null);
-    setEmployeeForm({ ...INITIAL_EMPLOYEE_FORM });
+    setEmployeeForm({ ...INITIAL_EMPLOYEE_FORM, hotelId: defaultHotelId });
     setEmployeeFormError(null);
     setIsEmployeeFormOpen(true);
   };
@@ -357,6 +410,7 @@ export function HotelManagementHub({
   const openEditEmployeeForm = (emp: HotelEmployeeRecord) => {
     setEditingEmployeeId(emp.id);
     setEmployeeForm({
+      hotelId: resolveTargetHotelId(emp.hotelId, hotel.id),
       fullName: emp.fullName,
       nationalId: emp.nationalId,
       birthDate: emp.birthDate ?? '',
@@ -397,11 +451,17 @@ export function HotelManagementHub({
     const editingEmp = editingEmployeeId
       ? employees.find((item) => item.id === editingEmployeeId)
       : undefined;
+    const targetHotelId = editingEmp
+      ? resolveTargetHotelId(editingEmp.hotelId, hotel.id)
+      : resolveTargetHotelId(
+          employeeForm.hotelId,
+          isApproved ? hotel.id : (approvedHotels[0]?.id ?? hotel.id)
+        );
 
     setSavingEmployee(true);
     try {
       const payload = {
-        hotelId: hotel.id,
+        hotelId: targetHotelId,
         ownerUid,
         fullName: cleanName,
         nationalId: cleanId,
@@ -444,9 +504,11 @@ export function HotelManagementHub({
   };
 
   const handleDeleteEmployee = async (employeeId: string) => {
+    const targetEmp = employees.find((emp) => emp.id === employeeId);
+    const targetHotelId = resolveTargetHotelId(targetEmp?.hotelId, hotel.id);
     setDeletingEmpId(employeeId);
     try {
-      await deleteHotelEmployee(hotel.id, employeeId);
+      await deleteHotelEmployee(targetHotelId, employeeId);
       setConfirmDeleteEmpId(null);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : String(err));
@@ -472,11 +534,12 @@ export function HotelManagementHub({
       setSpecialError(t.attEmpErrName);
       return;
     }
+    const targetHotelId = resolveTargetHotelId(targetEmp.hotelId, hotel.id);
     setSpecialError(null);
     setSavingSpecial(true);
     try {
       await recordSpecialAttendanceStatus({
-        hotelId: hotel.id,
+        hotelId: targetHotelId,
         ownerUid,
         employee: targetEmp,
         dateKey: specialDateKey,
@@ -492,8 +555,10 @@ export function HotelManagementHub({
   };
 
   const handleDeleteAttendance = async (recordId: string) => {
+    const targetRec = attendanceRecords.find((r) => r.id === recordId);
+    const targetHotelId = resolveTargetHotelId(targetRec?.hotelId, hotel.id);
     try {
-      await deleteAttendanceRecord(hotel.id, recordId);
+      await deleteAttendanceRecord(targetHotelId, recordId);
       setConfirmDeleteRecordId(null);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : String(err));
@@ -503,7 +568,7 @@ export function HotelManagementHub({
   const handleExportExcel = async () => {
     try {
       await exportMonthlyAttendanceToExcel({
-        hotelName: hotel.name,
+        hotelName: effectiveReportHotelName,
         monthKey: reportMonthKey,
         summaries: monthlySummaries,
         lang,
@@ -518,7 +583,7 @@ export function HotelManagementHub({
     setExportingPdf(true);
     try {
       await exportMonthlyAttendanceToPdf({
-        hotelName: hotel.name,
+        hotelName: effectiveReportHotelName,
         monthKey: reportMonthKey,
         summaries: monthlySummaries,
         lang,
@@ -554,14 +619,16 @@ export function HotelManagementHub({
   };
 
   const handleApproveLeaveRequest = async (requestId: string) => {
+    const targetReq = leaveRequests.find((r) => r.id === requestId);
+    const targetHotelId = resolveTargetHotelId(targetReq?.hotelId, hotel.id);
     setLocalError(null);
     setLeaveSuccessMsg(null);
     setApprovingLeaveId(requestId);
     try {
       await approvePendingLeaveRequest({
-        hotelId: hotel.id,
+        hotelId: targetHotelId,
         requestId,
-        weekSchedules,
+        weekSchedules: weekSchedules.filter((ws) => ws.hotelId === targetHotelId),
         weeklyShiftSchedules: [],
       });
       setLeaveSuccessMsg(t.leaveSuccessApproved);
@@ -574,12 +641,14 @@ export function HotelManagementHub({
   };
 
   const handleRejectLeaveRequest = async (requestId: string) => {
+    const targetReq = leaveRequests.find((r) => r.id === requestId);
+    const targetHotelId = resolveTargetHotelId(targetReq?.hotelId, hotel.id);
     setLocalError(null);
     setLeaveSuccessMsg(null);
     setRejectingLeaveId(requestId);
     try {
       await rejectPendingLeaveRequest({
-        hotelId: hotel.id,
+        hotelId: targetHotelId,
         requestId,
       });
       setLeaveSuccessMsg(t.leaveSuccessRejected);
@@ -592,12 +661,14 @@ export function HotelManagementHub({
   };
 
   const handleCancelLeaveRequest = async (requestId: string) => {
+    const targetReq = leaveRequests.find((r) => r.id === requestId);
+    const targetHotelId = resolveTargetHotelId(targetReq?.hotelId, hotel.id);
     setLocalError(null);
     setLeaveSuccessMsg(null);
     setCancellingLeaveId(requestId);
     try {
       await cancelApprovedAnnualLeaveRequest({
-        hotelId: hotel.id,
+        hotelId: targetHotelId,
         requestId,
       });
       setConfirmCancelLeaveId(null);
@@ -611,7 +682,7 @@ export function HotelManagementHub({
   const handleExportLeaveExcel = async () => {
     try {
       await exportLeaveBalancesToExcel({
-        hotelName: hotel.name,
+        hotelName: effectiveReportHotelName,
         employees,
         leaveRequests: filteredLeaveRequests,
         lang,
@@ -626,7 +697,7 @@ export function HotelManagementHub({
     setExportingLeavePdf(true);
     try {
       await exportLeaveBalancesToPdf({
-        hotelName: hotel.name,
+        hotelName: effectiveReportHotelName,
         employees,
         leaveRequests: filteredLeaveRequests,
         lang,
@@ -950,11 +1021,61 @@ export function HotelManagementHub({
         </div>
       )}
 
+      {/* Multi-Hotel HR Scope Selector (shown when account has 2+ approved hotels) */}
+      {subTab !== 'register' && approvedHotels.length > 1 && onChangeHrHotelScope && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#C58B6D]/35 bg-[#FFFFFF] px-4 py-3 print:hidden">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-[#685F58]">{t.mgmtHrScopeLabel}</span>
+            <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[#2C2C2C]/12 bg-[#FAF7F2] p-1">
+              <button
+                type="button"
+                aria-pressed={hrHotelScope === 'all'}
+                onClick={() => onChangeHrHotelScope('all')}
+                className={`min-h-[34px] rounded-lg px-3 text-xs font-bold transition-colors ${
+                  hrHotelScope === 'all'
+                    ? 'bg-[#2C2C2C] text-[#FAF7F2]'
+                    : 'text-[#685F58] hover:text-[#2C2C2C]'
+                }`}
+              >
+                {t.mgmtHrScopeAllHotels} ({approvedHotels.length})
+              </button>
+              <button
+                type="button"
+                aria-pressed={hrHotelScope === 'single'}
+                onClick={() => onChangeHrHotelScope('single')}
+                className={`min-h-[34px] rounded-lg px-3 text-xs font-bold transition-colors ${
+                  hrHotelScope === 'single'
+                    ? 'bg-[#2C2C2C] text-[#FAF7F2]'
+                    : 'text-[#685F58] hover:text-[#2C2C2C]'
+                }`}
+              >
+                {t.mgmtHrScopeCurrentHotel}
+              </button>
+            </div>
+          </div>
+
+          {hrHotelScope === 'single' && onSelectHotelId && (
+            <select
+              aria-label={t.mgmtHrBranchLabel}
+              value={hotel.id}
+              onChange={(e) => onSelectHotelId(e.target.value)}
+              className="min-h-[38px] rounded-xl border border-[#2C2C2C]/15 bg-[#FAF7F2] px-3 py-1.5 text-xs font-bold text-[#2C2C2C] focus:outline-none focus:ring-2 focus:ring-[#C58B6D]"
+            >
+              {approvedHotels.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+
       {/* SUBTAB A: Register Another Hotel */}
       {subTab === 'register' && <div className="mt-5">{registerFormSlot}</div>}
 
       {/* Guard when hotel is not yet approved */}
-      {subTab !== 'register' && !isApproved && (
+      {subTab !== 'register' && !hasOperationalHrScope && (
         <div className="mt-5 rounded-2xl border border-[#C58B6D]/35 bg-[#FFFFFF] px-5 py-8 text-center">
           <Clock className="mx-auto h-8 w-8 text-[#8C5338]" aria-hidden="true" />
           <p className="mt-2.5 text-sm font-semibold text-[#2C2C2C]">
@@ -964,7 +1085,7 @@ export function HotelManagementHub({
       )}
 
       {/* SUBTAB B: Direct Employee Setup & Management */}
-      {subTab === 'employees' && isApproved && (
+      {subTab === 'employees' && hasOperationalHrScope && (
         <div className="mt-5 space-y-5">
           {/* Direct Add / Edit Employees & Concise Roster Table */}
           <div className="rounded-2xl border border-[#2C2C2C]/10 bg-[#FFFFFF] p-4 shadow-[var(--shadow-card)] sm:p-5">
@@ -1009,6 +1130,28 @@ export function HotelManagementHub({
                     <span>{t.attCloseBtn}</span>
                   </button>
                 </div>
+
+                {/* Branch Selector when adding an employee in Unified Multi-Hotel Scope */}
+                {!editingEmployeeId && isAllHotelsScope && approvedHotels.length > 1 && (
+                  <div className="mt-3.5">
+                    <label className="mb-1 block text-xs font-semibold text-[#2C2C2C]">
+                      {t.mgmtHrBranchLabel} <span className="text-[#9E3B33]">*</span>
+                    </label>
+                    <select
+                      value={employeeForm.hotelId}
+                      onChange={(e) =>
+                        setEmployeeForm((prev) => ({ ...prev, hotelId: e.target.value }))
+                      }
+                      className={inputClass}
+                    >
+                      {approvedHotels.map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 {/* Row 1: Name + Record Number */}
                 <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1176,10 +1319,15 @@ export function HotelManagementHub({
                       </thead>
                       <tbody className="divide-y divide-[#2C2C2C]/10 bg-[#FFFFFF]">
                         {employees.map((emp) => (
-                          <tr key={emp.id} className="hover:bg-[#FAF7F2]/60">
+                          <tr key={`${emp.hotelId}:${emp.id}`} className="hover:bg-[#FAF7F2]/60">
                             <td className="px-3.5 py-2.5">
-                              <div className="flex items-center gap-1.5 font-bold text-[#2C2C2C]">
+                              <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#2C2C2C]">
                                 <span>{emp.fullName}</span>
+                                {isAllHotelsScope && hotelNameById[emp.hotelId] && (
+                                  <span className="rounded-md border border-[#C58B6D]/30 bg-[#FAF7F2] px-1.5 py-0.5 text-[10px] font-bold text-[#8C5338]">
+                                    {hotelNameById[emp.hotelId]}
+                                  </span>
+                                )}
                                 {!emp.isActive && (
                                   <span className="text-[11px] font-bold text-[#9E3B33]">
                                     · {t.attEmpInactiveTag}
@@ -1251,12 +1399,17 @@ export function HotelManagementHub({
                   {/* Clean Employee Cards (Mobile) */}
                   <div className="divide-y divide-[#2C2C2C]/10 overflow-hidden rounded-2xl border border-[#2C2C2C]/10 bg-[#FAF7F2] md:hidden">
                     {employees.map((emp) => (
-                      <div key={`m-emp-${emp.id}`} className="p-3.5 space-y-2">
+                      <div key={`m-emp-${emp.hotelId}-${emp.id}`} className="p-3.5 space-y-2">
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
-                          <div className="text-sm font-bold text-[#2C2C2C]">
-                            {emp.fullName}
+                          <div className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-[#2C2C2C]">
+                            <span>{emp.fullName}</span>
+                            {isAllHotelsScope && hotelNameById[emp.hotelId] && (
+                              <span className="rounded-md border border-[#C58B6D]/30 bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-bold text-[#8C5338]">
+                                {hotelNameById[emp.hotelId]}
+                              </span>
+                            )}
                             {!emp.isActive && (
-                              <span className="ms-1.5 text-xs font-bold text-[#9E3B33]">
+                              <span className="text-xs font-bold text-[#9E3B33]">
                                 ({t.attEmpInactiveTag})
                               </span>
                             )}
@@ -1330,7 +1483,7 @@ export function HotelManagementHub({
       )}
 
       {/* SUBTAB C: Attendance Records (Stats + Dept/Employee/Date Filters + Special Statuses + Full Log + Monthly Report) */}
-      {subTab === 'records' && isApproved && (
+      {subTab === 'records' && hasOperationalHrScope && (
         <div className="mt-5 space-y-5">
           {/* Today's Stats Cards + Action Button */}
           <div className="flex flex-col gap-3 print:hidden">
@@ -1425,8 +1578,8 @@ export function HotelManagementHub({
                 >
                   <option value="all">{t.attFilterAllEmployees}</option>
                   {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.fullName}
+                    <option key={`${emp.hotelId}:${emp.id}`} value={emp.id}>
+                      {formatEmpOptionLabel(emp)}
                     </option>
                   ))}
                 </select>
@@ -1547,12 +1700,19 @@ export function HotelManagementHub({
                 </thead>
                 <tbody className="divide-y divide-[#2C2C2C]/10">
                   {filteredLogRecords.map((rec) => (
-                    <tr key={rec.id} className="hover:bg-[#FAF7F2]/80">
+                    <tr key={`${rec.hotelId}:${rec.id}`} className="hover:bg-[#FAF7F2]/80">
                       <td className="ltr-field tabular-nums whitespace-nowrap px-3 py-3 font-medium text-[#2C2C2C]">
                         {rec.dateKey}
                       </td>
                       <td className="px-3 py-3">
-                        <div className="font-bold text-[#2C2C2C]">{rec.employeeName}</div>
+                        <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#2C2C2C]">
+                          <span>{rec.employeeName}</span>
+                          {isAllHotelsScope && hotelNameById[rec.hotelId] && (
+                            <span className="rounded-md border border-[#C58B6D]/30 bg-[#FAF7F2] px-1.5 py-0.5 text-[10px] font-bold text-[#8C5338]">
+                              {hotelNameById[rec.hotelId]}
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] text-[#685F58]">
                           {t.attDepartments[rec.department]} · {rec.shiftStart}–{rec.shiftEnd}
                         </div>
@@ -1673,8 +1833,8 @@ export function HotelManagementHub({
                   >
                     <option value="all">{t.attFilterAllEmployees}</option>
                     {employees.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.fullName}
+                      <option key={`${emp.hotelId}:${emp.id}`} value={emp.id}>
+                        {formatEmpOptionLabel(emp)}
                       </option>
                     ))}
                   </select>
@@ -1723,7 +1883,7 @@ export function HotelManagementHub({
                       {t.attReportTitle}
                     </h3>
                     <p className="text-xs text-[#685F58]">
-                      {hotel.name} · {t.attReportMonthLabel}:{' '}
+                      {effectiveReportHotelName} · {t.attReportMonthLabel}:{' '}
                       <span className="ltr-field tabular-nums font-semibold text-[#2C2C2C]">
                         {reportMonthKey}
                       </span>
@@ -1753,10 +1913,22 @@ export function HotelManagementHub({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#2C2C2C]/10">
-                      {monthlySummaries.map((row) => (
+                      {monthlySummaries.map((row) => {
+                        const rowBranchName =
+                          isAllHotelsScope && employeeHotelIdById[row.employeeId]
+                            ? hotelNameById[employeeHotelIdById[row.employeeId]]
+                            : undefined;
+                        return (
                         <tr key={row.employeeId} className="hover:bg-[#FAF7F2]/70">
                           <td className="px-3 py-3">
-                            <div className="font-bold text-[#2C2C2C]">{row.employeeName}</div>
+                            <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#2C2C2C]">
+                              <span>{row.employeeName}</span>
+                              {rowBranchName && (
+                                <span className="rounded-md border border-[#C58B6D]/30 bg-[#FAF7F2] px-1.5 py-0.5 text-[10px] font-bold text-[#8C5338]">
+                                  {rowBranchName}
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[11px] text-[#685F58]">
                               {t.attDepartments[row.department]} · {t.attShifts[row.shiftType]}{' '}
                               <span className="ltr-field tabular-nums">
@@ -1800,7 +1972,8 @@ export function HotelManagementHub({
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                     <tfoot>
                       <tr className="border-t-2 border-[#8C5338]/30 bg-[#E8A588]/15 font-bold text-[#2C2C2C]">
@@ -1838,7 +2011,7 @@ export function HotelManagementHub({
       )}
 
       {/* SUBTAB D: Leave Balances & Management Review (Approve / Reject) */}
-      {subTab === 'leaves' && isApproved && (
+      {subTab === 'leaves' && hasOperationalHrScope && (
         <div className="mt-5 space-y-4">
           {/* Header & Export Actions Only (Request Leave moved to Employee Portal) */}
           <div className="flex flex-col gap-3 rounded-2xl border border-[#2C2C2C]/10 bg-[#FFFFFF] p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -1933,8 +2106,8 @@ export function HotelManagementHub({
                     >
                       <option value="all">{t.attFilterAllEmployees}</option>
                       {employees.map((emp) => (
-                        <option key={emp.id} value={emp.id}>
-                          {emp.fullName}
+                        <option key={`${emp.hotelId}:${emp.id}`} value={emp.id}>
+                          {formatEmpOptionLabel(emp)}
                         </option>
                       ))}
                     </select>
@@ -1967,14 +2140,21 @@ export function HotelManagementHub({
                             cancellingLeaveId === req.id;
 
                           return (
-                            <tr key={req.id} className="hover:bg-[#FAF7F2]/70">
+                            <tr key={`${req.hotelId}:${req.id}`} className="hover:bg-[#FAF7F2]/70">
                               <td className="px-3 py-2">
-                                <span className="font-bold text-[#2C2C2C]">
-                                  {req.employeeName}
-                                </span>
-                                <span className="ms-1.5 text-[11px] text-[#685F58]">
-                                  ({t.attDepartments[req.department]})
-                                </span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-bold text-[#2C2C2C]">
+                                    {req.employeeName}
+                                  </span>
+                                  {isAllHotelsScope && hotelNameById[req.hotelId] && (
+                                    <span className="rounded-md border border-[#C58B6D]/30 bg-[#FAF7F2] px-1.5 py-0.5 text-[10px] font-bold text-[#8C5338]">
+                                      {hotelNameById[req.hotelId]}
+                                    </span>
+                                  )}
+                                  <span className="text-[11px] text-[#685F58]">
+                                    ({t.attDepartments[req.department]})
+                                  </span>
+                                </div>
                               </td>
                               <td className="whitespace-nowrap px-3 py-2 text-center font-bold">
                                 <span
@@ -2116,14 +2296,21 @@ export function HotelManagementHub({
                           emp.annualLeaveUsed
                         );
                         return (
-                          <tr key={emp.id} className="hover:bg-[#FAF7F2]/70">
+                          <tr key={`${emp.hotelId}:${emp.id}`} className="hover:bg-[#FAF7F2]/70">
                             <td className="px-3 py-2">
-                              <span className="font-bold text-[#2C2C2C]">
-                                {emp.fullName}
-                              </span>
-                              <span className="ms-1.5 text-[11px] text-[#685F58]">
-                                ({t.attDepartments[emp.department]})
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-bold text-[#2C2C2C]">
+                                  {emp.fullName}
+                                </span>
+                                {isAllHotelsScope && hotelNameById[emp.hotelId] && (
+                                  <span className="rounded-md border border-[#C58B6D]/30 bg-[#FAF7F2] px-1.5 py-0.5 text-[10px] font-bold text-[#8C5338]">
+                                    {hotelNameById[emp.hotelId]}
+                                  </span>
+                                )}
+                                <span className="text-[11px] text-[#685F58]">
+                                  ({t.attDepartments[emp.department]})
+                                </span>
+                              </div>
                             </td>
                             <td className="tabular-nums px-3 py-2 text-center font-medium text-[#685F58]">
                               {emp.annualLeaveYear}
@@ -2202,8 +2389,8 @@ export function HotelManagementHub({
                   className={inputClass}
                 >
                   {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.fullName}
+                    <option key={`${emp.hotelId}:${emp.id}`} value={emp.id}>
+                      {formatEmpOptionLabel(emp)}
                     </option>
                   ))}
                 </select>
@@ -2289,11 +2476,14 @@ export function HotelManagementHub({
       )}
 
       {/* SUBTAB E: Management Copy of Employee Shift Reports */}
-      {subTab === 'reports' && isApproved && (
+      {subTab === 'reports' && hasOperationalHrScope && (
         <div className="mt-5">
           <ShiftReportsHistorySection
             hotel={hotel}
             shiftReports={shiftReports}
+            hotelNameById={hotelNameById}
+            hotelPhoneById={hotelPhoneById}
+            showBranchTag={isAllHotelsScope}
             title={t.shiftReportMgmtTitle}
             description={t.shiftReportMgmtDesc}
             compactWrapper

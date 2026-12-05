@@ -1162,4 +1162,52 @@ export const en: TranslationKeys = {
   // Privacy Policy Page (/privacy)
   privacyPageTitle: 'Privacy Policy — Oqi',
   privacyPageUpdatedLabel: 'Last updated: April 2026',
+
+  // Multi-Hotel Addition & Unified HR Management
+  hotelAddAnotherButton: 'Add Hotel',
+  hotelAddModalTitle: 'Add New Hotel Under This Account',
+  hotelAddModalDesc:
+    'Enter the new hotel details using the same registration flow; the request will be sent for approval from the main account, and once approved you can manage staff, attendance, and leaves across all your hotels from one account.',
+  hotelAddSuccessNotice:
+    'New hotel request submitted successfully and is awaiting approval from the main account.',
+  hotelEmailSameAccountHint:
+    'You can reuse your account email or enter a branch-specific email (must not belong to another owner or a management account).',
+  mgmtHrScopeLabel: 'HR Scope:',
+  mgmtHrScopeCurrentHotel: 'Current Hotel Only',
+  mgmtHrScopeAllHotels: 'All Approved Hotels (Unified)',
+  mgmtHrBranchLabel: 'Hotel / Branch',
+  mgmtHrBranchCountSuffix: 'hotels',
+
+  // Hotel Rooms Range Builder & Reception Selection
+  hotelRoomsFieldTitle: 'Hotel Rooms',
+  hotelRoomsAddLabel: 'Add Rooms',
+  hotelRoomsAddButton: 'Add Rooms',
+  hotelRoomsFromLabel: 'From',
+  hotelRoomsToLabel: 'To',
+  hotelRoomsFromPlaceholder: 'Start',
+  hotelRoomsToPlaceholder: 'End',
+  hotelRoomsAddedCountLabel: 'Added Rooms',
+  hotelRoomsCountUnit: 'rooms',
+  hotelRoomsCountUnitSingle: 'room',
+  hotelRoomsHelperHint: 'Add room ranges floor by floor.',
+  hotelRoomsShowListBtn: 'View Rooms',
+  hotelRoomsHideListBtn: 'Hide Rooms',
+  hotelRoomsClearAllBtn: 'Clear All',
+  hotelRoomsRemoveRangeAria: 'Remove range',
+  hotelRoomsRemoveSingleAria: 'Remove room',
+  hotelRoomsErrInvalidFrom: 'Please enter a valid starting room number in "From".',
+  hotelRoomsErrInvalidTo: 'Please enter a valid ending room number in "To".',
+  hotelRoomsErrReversedRange: '"To" room number must be greater than or equal to "From".',
+  hotelRoomsErrRangeTooLarge: 'A single range can include up to {max} rooms at once.',
+  hotelRoomsErrMaxTotal: 'Maximum allowed hotel rooms is {max}.',
+  hotelRoomsSectionTitle: 'Hotel Rooms',
+  hotelRoomsSectionDesc: 'Used for direct room selection at reception.',
+  hotelRoomsSaveButton: 'Save Rooms List',
+  hotelRoomsSavingButton: 'Saving...',
+  hotelRoomsSavedSuccess: 'Hotel rooms list saved successfully.',
+  hotelRoomsUnsavedHint: 'Unsaved changes',
+  hotelRoomSelectPlaceholder: 'Select room number',
+  hotelRoomSelectRequiredErr: 'Please select a valid room number from the hotel rooms list.',
+  hotelRoomConfigureHint:
+    'Add your rooms in the "Hotel Rooms" card to switch reception to an error-free dropdown list.',
 };

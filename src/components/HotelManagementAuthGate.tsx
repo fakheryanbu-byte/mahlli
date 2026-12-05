@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { TranslationKeys } from '../i18n/ar';
 import {
-  getHotelManagementAccount,
+  findOwnerManagementAccount,
   registerHotelManagementAccount,
   verifyHotelManagementSignIn,
 } from '../services/hotels';
@@ -27,6 +27,7 @@ import {
 interface HotelManagementAuthGateProps {
   hotel: HotelWithPrivate;
   ownerUid: string;
+  allOwnerHotelIds?: string[];
   allOwnerHotelEmails: string[];
   t: TranslationKeys;
   onUnlocked: (account: HotelManagementAccount) => void;
@@ -38,18 +39,21 @@ type GateMode = 'loading' | 'register' | 'signin' | 'load_error';
 export function HotelManagementAuthGate({
   hotel,
   ownerUid,
+  allOwnerHotelIds,
   allOwnerHotelEmails,
   t,
   onUnlocked,
   onCancel,
 }: HotelManagementAuthGateProps) {
   const [mode, setMode] = useState<GateMode>('loading');
+  const [resolvedMgmtHotelId, setResolvedMgmtHotelId] = useState<string>(hotel.id);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const ownerHotelIdsKey = (allOwnerHotelIds ?? [hotel.id]).join('|');
 
   const loadAccountState = useCallback(async () => {
     setMode('loading');
@@ -57,13 +61,15 @@ export function HotelManagementAuthGate({
     setPassword('');
     setConfirmPassword('');
     try {
-      const existing = await getHotelManagementAccount(hotel.id);
+      const candidateIds = ownerHotelIdsKey ? ownerHotelIdsKey.split('|') : [hotel.id];
+      const existing = await findOwnerManagementAccount(hotel.id, candidateIds);
+      setResolvedMgmtHotelId(existing ? existing.hotelId : hotel.id);
       setMode(existing ? 'signin' : 'register');
     } catch {
       setMode('load_error');
       setError(t.mgmtAuthErrLoadFailed);
     }
-  }, [hotel.id, t.mgmtAuthErrLoadFailed]);
+  }, [hotel.id, ownerHotelIdsKey, t.mgmtAuthErrLoadFailed]);
 
   useEffect(() => {
     let cancelled = false;
@@ -73,9 +79,11 @@ export function HotelManagementAuthGate({
     setError(null);
     setMode('loading');
 
-    void getHotelManagementAccount(hotel.id)
+    const candidateIds = ownerHotelIdsKey ? ownerHotelIdsKey.split('|') : [hotel.id];
+    void findOwnerManagementAccount(hotel.id, candidateIds)
       .then((existing) => {
         if (cancelled) return;
+        setResolvedMgmtHotelId(existing ? existing.hotelId : hotel.id);
         setMode(existing ? 'signin' : 'register');
       })
       .catch(() => {
@@ -87,7 +95,7 @@ export function HotelManagementAuthGate({
     return () => {
       cancelled = true;
     };
-  }, [hotel.id, t.mgmtAuthErrLoadFailed]);
+  }, [hotel.id, ownerHotelIdsKey, t.mgmtAuthErrLoadFailed]);
 
   const mapErrorToLocalizedMessage = (err: unknown): string => {
     if (err instanceof EmailConflictError) {
@@ -163,7 +171,7 @@ export function HotelManagementAuthGate({
     setSubmitting(true);
     try {
       const result = await verifyHotelManagementSignIn({
-        hotelId: hotel.id,
+        hotelId: resolvedMgmtHotelId,
         email: cleanEmail,
         password,
       });

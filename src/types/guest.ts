@@ -28,6 +28,7 @@ export interface HotelRecord {
   cardBadgeShape?: CardBadgeShape | null;
   shiftSettings?: ShiftPeriodSettings;
   archivedStats?: HotelArchivedEfficiencyStats | null;
+  rooms?: string[];
 }
 
 export interface HotelPrivateInfo {

@@ -49,7 +49,9 @@ import {
 import type { ManagementSubTab } from './HotelManagementHub';
 import { DeleteAccountModal } from './DeleteAccountModal';
 import { HotelEfficiencyStatsBar } from './HotelEfficiencyStats';
+import { HotelRoomsRangeEditor } from './HotelRoomsRangeEditor';
 import { computeHotelEfficiencyStats } from '../utils/hotelStats';
+import { areRoomListsEqual } from '../utils/hotelRooms';
 
 let attendancePortalPromise: Promise<typeof import('./EmployeeCheckInPortal')> | null = null;
 function loadAttendancePortalModule() {
@@ -134,6 +136,7 @@ import {
   resolveHotelTermsText,
   subscribeToOwnerHotels,
   updateHotelCardBadge,
+  updateHotelRooms,
   updateHotelTerms,
   updateHotelWelcomeTemplate,
 } from '../services/hotels';
@@ -182,6 +185,7 @@ import {
   partitionHotelGuestDataForClear,
 } from '../utils/loyaltyRules';
 import { playReceptionChime, unlockAudioContext } from '../utils/soundAlert';
+import { mergeHotelRecordsById } from '../utils/multiHotelHr';
 import { PhoneNumberInput } from './PhoneNumberInput';
 
 interface HotelPortalProps {
@@ -257,9 +261,12 @@ export function HotelPortal({
     () => initialCachedHotels[0]?.id ?? null
   );
   const [unlockedManagement, setUnlockedManagement] = useState<{
-    hotelId: string;
+    ownerUid: string;
     email: string;
   } | null>(null);
+  const [hrHotelScope, setHrHotelScope] = useState<'all' | 'single'>('all');
+  const [showAddHotelModal, setShowAddHotelModal] = useState(false);
+  const [hotelAddedSuccessName, setHotelAddedSuccessName] = useState<string | null>(null);
 
   // Staff, Attendance, Week Schedules & Leave Requests state
   const [employees, setEmployees] = useState<HotelEmployeeRecord[]>([]);
@@ -271,11 +278,18 @@ export function HotelPortal({
 
   // Registration form state
   const [regName, setRegName] = useState('');
+  const [regRooms, setRegRooms] = useState<string[]>([]);
   const [regPhone, setRegPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regTerms, setRegTerms] = useState('');
   const [regSubmitting, setRegSubmitting] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
+
+  // Hotel rooms editor state
+  const [roomsDraft, setRoomsDraft] = useState<string[]>([]);
+  const [savingRooms, setSavingRooms] = useState(false);
+  const [roomsSavedMsg, setRoomsSavedMsg] = useState(false);
+  const syncedRoomsHotelRef = useRef<{ id: string; key: string } | null>(null);
 
   // Hotel terms editor state
   const [termsDraft, setTermsDraft] = useState('');
@@ -372,10 +386,25 @@ export function HotelPortal({
     syncPortalUrl(nextTab, mgmtSubTab);
   };
 
+  const prepareAddHotelForm = () => {
+    setRegError(null);
+    if (
+      user?.email &&
+      user.email.toLowerCase() !== DEMO_HOTEL_EMAIL &&
+      !regEmail.trim()
+    ) {
+      setRegEmail(user.email);
+    }
+  };
+
+  const handleOpenAddHotelModal = () => {
+    prepareAddHotelForm();
+    setShowAddHotelModal(true);
+  };
+
   const handleSelectManagementSubTab = (nextSubTab: ManagementSubTab) => {
-    if (nextSubTab === 'register' && hotels.length > 0) {
-      setRegEmail('');
-      setRegError(null);
+    if (nextSubTab === 'register') {
+      prepareAddHotelForm();
     }
     setPortalTab('management');
     setMgmtSubTab(nextSubTab);
@@ -384,9 +413,8 @@ export function HotelPortal({
 
   const handleOpenManagement = (preferredSubTab?: ManagementSubTab) => {
     const nextSub = preferredSubTab ?? mgmtSubTab;
-    if (nextSub === 'register' && hotels.length > 0) {
-      setRegEmail('');
-      setRegError(null);
+    if (nextSub === 'register') {
+      prepareAddHotelForm();
     }
     if (portalTab !== 'management') {
       setUnlockedManagement(null);
@@ -410,6 +438,8 @@ export function HotelPortal({
         setProvisioningDemo(false);
         setDemoProvisionFailed(false);
         setUnlockedManagement(null);
+        setShowAddHotelModal(false);
+        setHotelAddedSuccessName(null);
         setRegEmail('');
         provisioningDemoRef.current = false;
         backfilledHotelIdsRef.current.clear();
@@ -523,31 +553,25 @@ export function HotelPortal({
     };
   }, [activeHotelStatus]);
 
-  // Pre-fill hotel registration email ONLY when user has 0 hotels; clear when adding an extra hotel
+  // Pre-fill hotel registration email from account email when empty
   useEffect(() => {
     if (!user || loadingHotels) return;
-    if (hotels.length === 0) {
-      if (user.email && user.email.toLowerCase() !== DEMO_HOTEL_EMAIL) {
-        setRegEmail((prev) => (prev.trim() ? prev : user.email ?? ''));
-      }
-    } else if (user.email) {
-      const normalizedUserEmail = normalizeEmail(user.email);
-      setRegEmail((prev) =>
-        normalizeEmail(prev) === normalizedUserEmail ? '' : prev
-      );
+    if (user.email && user.email.toLowerCase() !== DEMO_HOTEL_EMAIL) {
+      setRegEmail((prev) => (prev.trim() ? prev : user.email ?? ''));
     }
   }, [user, loadingHotels, hotels.length]);
 
-  // Always lock Management when leaving Management tab or switching hotels
+  // Lock Management when leaving Management tab or switching authenticated user
+  // (stays unlocked seamlessly when switching between hotels under the same owner account)
   useEffect(() => {
     if (portalTab !== 'management') {
       setUnlockedManagement(null);
       return;
     }
-    if (activeHotel && unlockedManagement && unlockedManagement.hotelId !== activeHotel.id) {
+    if (userUid && unlockedManagement && unlockedManagement.ownerUid !== userUid) {
       setUnlockedManagement(null);
     }
-  }, [portalTab, activeHotel, unlockedManagement]);
+  }, [portalTab, userUid, unlockedManagement]);
 
   const guestCheckinUrl = useMemo(() => {
     if (!activeHotel || typeof window === 'undefined') return '';
@@ -622,6 +646,24 @@ export function HotelPortal({
       setHotelBadgeDraft(serverImage);
       setHotelBadgeShapeDraft(serverShape);
       setHotelBadgeSavedMsg(false);
+    }
+  }, [activeHotel]);
+
+  // Sync hotel rooms editor draft when switching hotel or when backend rooms update
+  useEffect(() => {
+    if (!activeHotel) {
+      syncedRoomsHotelRef.current = null;
+      setRoomsDraft([]);
+      setRoomsSavedMsg(false);
+      return;
+    }
+    const serverRooms = activeHotel.rooms ?? [];
+    const serverKey = serverRooms.join('|');
+    const prevSync = syncedRoomsHotelRef.current;
+    if (!prevSync || prevSync.id !== activeHotel.id || prevSync.key !== serverKey) {
+      syncedRoomsHotelRef.current = { id: activeHotel.id, key: serverKey };
+      setRoomsDraft(serverRooms);
+      setRoomsSavedMsg(false);
     }
   }, [activeHotel]);
 
@@ -712,8 +754,28 @@ export function HotelPortal({
     [sessions, loyaltyCardsList]
   );
 
-  // Subscribe selectively to staff/HR collections only when the active tab requires them
-  // (avoids opening 5 unnecessary concurrent Firestore streams on the default Hotel Info tab).
+  // Subscribe selectively to staff/HR collections only when the active tab requires them.
+  // In Management tab with 2+ approved hotels and Unified ('all') scope, aggregate HR streams
+  // across all approved branches under the same owner account.
+  const approvedHotels = useMemo(
+    () => hotels.filter((h) => h.status === 'approved'),
+    [hotels]
+  );
+  const isUnifiedHrActive =
+    portalTab === 'management' &&
+    hrHotelScope === 'all' &&
+    approvedHotels.length > 1;
+
+  const hrTargetHotelIdsKey = useMemo(() => {
+    if (isUnifiedHrActive) {
+      return approvedHotels.map((h) => h.id).join('|');
+    }
+    if (activeHotelId && activeHotelStatus === 'approved') {
+      return activeHotelId;
+    }
+    return '';
+  }, [isUnifiedHrActive, approvedHotels, activeHotelId, activeHotelStatus]);
+
   const needsEmployees =
     portalTab === 'attendance' || portalTab === 'report' || portalTab === 'management';
   const needsAttendanceAndSchedules =
@@ -722,7 +784,8 @@ export function HotelPortal({
   const needsShiftReports = portalTab === 'report' || portalTab === 'management';
 
   useEffect(() => {
-    if (!userUid || !activeHotelId || activeHotelStatus !== 'approved') {
+    const targetIds = hrTargetHotelIdsKey ? hrTargetHotelIdsKey.split('|') : [];
+    if (!userUid || targetIds.length === 0) {
       setEmployees([]);
       setStaffLoadError(null);
       return;
@@ -730,69 +793,181 @@ export function HotelPortal({
     if (!needsEmployees) return;
 
     setStaffLoadError(null);
-    return subscribeToHotelEmployees(
-      activeHotelId,
-      userUid,
-      (list) => setEmployees(list),
-      (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
+    if (targetIds.length === 1) {
+      return subscribeToHotelEmployees(
+        targetIds[0],
+        userUid,
+        (list) => setEmployees(list),
+        (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
+      );
+    }
+
+    const byHotel: Record<string, HotelEmployeeRecord[]> = {};
+    const unsubs = targetIds.map((hid) =>
+      subscribeToHotelEmployees(
+        hid,
+        userUid,
+        (list) => {
+          byHotel[hid] = list;
+          setEmployees(
+            mergeHotelRecordsById(byHotel, targetIds, (a, b) =>
+              a.fullName.localeCompare(b.fullName)
+            )
+          );
+        },
+        (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
+      )
     );
-  }, [userUid, activeHotelId, activeHotelStatus, needsEmployees]);
+    return () => {
+      for (const unsub of unsubs) unsub();
+    };
+  }, [userUid, hrTargetHotelIdsKey, needsEmployees]);
 
   useEffect(() => {
-    if (!userUid || !activeHotelId || activeHotelStatus !== 'approved') {
+    const targetIds = hrTargetHotelIdsKey ? hrTargetHotelIdsKey.split('|') : [];
+    if (!userUid || targetIds.length === 0) {
       setAttendanceRecords([]);
       setWeekSchedules([]);
       return;
     }
     if (!needsAttendanceAndSchedules) return;
 
-    const unsubAttendance = subscribeToHotelAttendance(
-      activeHotelId,
-      userUid,
-      (list) => setAttendanceRecords(list),
-      (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
-    );
-    const unsubSchedules = subscribeToHotelWeekSchedules(
-      activeHotelId,
-      userUid,
-      (list) => setWeekSchedules(list),
-      (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
-    );
+    if (targetIds.length === 1) {
+      const unsubAttendance = subscribeToHotelAttendance(
+        targetIds[0],
+        userUid,
+        (list) => setAttendanceRecords(list),
+        (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
+      );
+      const unsubSchedules = subscribeToHotelWeekSchedules(
+        targetIds[0],
+        userUid,
+        (list) => setWeekSchedules(list),
+        (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
+      );
+      return () => {
+        unsubAttendance();
+        unsubSchedules();
+      };
+    }
+
+    const attendanceByHotel: Record<string, EmployeeAttendanceRecord[]> = {};
+    const schedulesByHotel: Record<string, EmployeeWeekScheduleRecord[]> = {};
+    const unsubs: (() => void)[] = [];
+    for (const hid of targetIds) {
+      unsubs.push(
+        subscribeToHotelAttendance(
+          hid,
+          userUid,
+          (list) => {
+            attendanceByHotel[hid] = list;
+            setAttendanceRecords(
+              mergeHotelRecordsById(attendanceByHotel, targetIds, (a, b) => {
+                const dateCmp = b.dateKey.localeCompare(a.dateKey);
+                if (dateCmp !== 0) return dateCmp;
+                return (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0);
+              })
+            );
+          },
+          (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
+        )
+      );
+      unsubs.push(
+        subscribeToHotelWeekSchedules(
+          hid,
+          userUid,
+          (list) => {
+            schedulesByHotel[hid] = list;
+            setWeekSchedules(mergeHotelRecordsById(schedulesByHotel, targetIds));
+          },
+          (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
+        )
+      );
+    }
     return () => {
-      unsubAttendance();
-      unsubSchedules();
+      for (const unsub of unsubs) unsub();
     };
-  }, [userUid, activeHotelId, activeHotelStatus, needsAttendanceAndSchedules]);
+  }, [userUid, hrTargetHotelIdsKey, needsAttendanceAndSchedules]);
 
   useEffect(() => {
-    if (!userUid || !activeHotelId || activeHotelStatus !== 'approved') {
+    const targetIds = hrTargetHotelIdsKey ? hrTargetHotelIdsKey.split('|') : [];
+    if (!userUid || targetIds.length === 0) {
       setLeaveRequests([]);
       return;
     }
     if (!needsLeaveRequests) return;
 
-    return subscribeToHotelLeaveRequests(
-      activeHotelId,
-      userUid,
-      (list) => setLeaveRequests(list),
-      (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
+    if (targetIds.length === 1) {
+      return subscribeToHotelLeaveRequests(
+        targetIds[0],
+        userUid,
+        (list) => setLeaveRequests(list),
+        (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
+      );
+    }
+
+    const byHotel: Record<string, EmployeeLeaveRequestRecord[]> = {};
+    const unsubs = targetIds.map((hid) =>
+      subscribeToHotelLeaveRequests(
+        hid,
+        userUid,
+        (list) => {
+          byHotel[hid] = list;
+          setLeaveRequests(
+            mergeHotelRecordsById(
+              byHotel,
+              targetIds,
+              (a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0)
+            )
+          );
+        },
+        (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
+      )
     );
-  }, [userUid, activeHotelId, activeHotelStatus, needsLeaveRequests]);
+    return () => {
+      for (const unsub of unsubs) unsub();
+    };
+  }, [userUid, hrTargetHotelIdsKey, needsLeaveRequests]);
 
   useEffect(() => {
-    if (!userUid || !activeHotelId || activeHotelStatus !== 'approved') {
+    const targetIds = hrTargetHotelIdsKey ? hrTargetHotelIdsKey.split('|') : [];
+    if (!userUid || targetIds.length === 0) {
       setShiftReports([]);
       return;
     }
     if (!needsShiftReports) return;
 
-    return subscribeToHotelShiftReports(
-      activeHotelId,
-      userUid,
-      (list) => setShiftReports(list),
-      (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
+    if (targetIds.length === 1) {
+      return subscribeToHotelShiftReports(
+        targetIds[0],
+        userUid,
+        (list) => setShiftReports(list),
+        (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
+      );
+    }
+
+    const byHotel: Record<string, EmployeeShiftReportRecord[]> = {};
+    const unsubs = targetIds.map((hid) =>
+      subscribeToHotelShiftReports(
+        hid,
+        userUid,
+        (list) => {
+          byHotel[hid] = list;
+          setShiftReports(
+            mergeHotelRecordsById(byHotel, targetIds, (a, b) => {
+              const dateCmp = b.dateKey.localeCompare(a.dateKey);
+              if (dateCmp !== 0) return dateCmp;
+              return (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0);
+            })
+          );
+        },
+        (err) => setStaffLoadError(err instanceof Error ? err.message : String(err))
+      )
     );
-  }, [userUid, activeHotelId, activeHotelStatus, needsShiftReports]);
+    return () => {
+      for (const unsub of unsubs) unsub();
+    };
+  }, [userUid, hrTargetHotelIdsKey, needsShiftReports]);
 
   const signInWithDemoHotelAccount = async () => {
     setAuthError(null);
@@ -916,9 +1091,6 @@ export function HotelPortal({
       return;
     }
 
-    const existingOwnerEmails = hotels
-      .map((h) => h.email ?? '')
-      .filter(Boolean);
     if (
       unlockedManagement &&
       normalizeEmail(unlockedManagement.email) === cleanEmail
@@ -936,15 +1108,22 @@ export function HotelPortal({
         ownerUid: user.uid,
         ownerEmail: user.email ?? cleanEmail,
         termsText: regTerms.trim() ? regTerms : defaultTermsTemplate,
-        existingOwnerEmails,
+        rooms: regRooms,
       });
       setHotels((prev) =>
         prev.some((h) => h.id === created.id) ? prev : [created, ...prev]
       );
       setRegName('');
+      setRegRooms([]);
       setRegPhone('');
-      setRegEmail('');
+      setRegEmail(
+        user.email && user.email.toLowerCase() !== DEMO_HOTEL_EMAIL
+          ? user.email
+          : ''
+      );
       setRegTerms('');
+      setShowAddHotelModal(false);
+      setHotelAddedSuccessName(created.name);
       setSelectedHotelId(created.id);
       handleSelectPortalTab('info');
     } catch (err) {
@@ -961,6 +1140,30 @@ export function HotelPortal({
       }
     } finally {
       setRegSubmitting(false);
+    }
+  };
+
+  const handleSaveRooms = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeHotel) return;
+    setSavingRooms(true);
+    setRoomsSavedMsg(false);
+    setActionError(null);
+    try {
+      const saved = await updateHotelRooms(activeHotel.id, roomsDraft);
+      syncedRoomsHotelRef.current = {
+        id: activeHotel.id,
+        key: saved.join('|'),
+      };
+      setRoomsDraft(saved);
+      setRoomsSavedMsg(true);
+      setTimeout(() => setRoomsSavedMsg(false), 3000);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Failed to save hotel rooms.'
+      );
+    } finally {
+      setSavingRooms(false);
     }
   };
 
@@ -1207,6 +1410,11 @@ export function HotelPortal({
     void unlockAudioContext();
     const roomNumber = (roomInputs[session.id] ?? '').trim();
     if (!roomNumber) return;
+    const configuredRooms = activeHotel.rooms ?? [];
+    if (configuredRooms.length > 0 && !configuredRooms.includes(roomNumber)) {
+      setActionError(t.hotelRoomSelectRequiredErr);
+      return;
+    }
 
     const pd = session.passportData;
     const hasLockedLoyalty =
@@ -1702,180 +1910,219 @@ export function HotelPortal({
     );
   }
 
-  const renderRegistrationForm = (insideManagement: boolean) => (
-    <section
-      className={
-        insideManagement
-          ? 'mx-auto max-w-xl rounded-2xl border border-[#2C2C2C]/10 bg-[#FFFFFF] p-5 sm:p-6'
-          : 'mx-auto max-w-xl rounded-3xl border border-[#2C2C2C]/10 bg-[#FAF7F2] p-5 shadow-[var(--shadow-card)] sm:p-8'
-      }
-    >
-      <div className="mb-5 flex items-start justify-between gap-3 border-b border-[#2C2C2C]/10 pb-4">
-        <div>
-          <h2 className="text-xl font-bold text-[#2C2C2C] sm:text-2xl">
-            {t.hotelRegTitle}
-          </h2>
-          <p className="mt-1 text-sm text-[#685F58]">{t.hotelRegDesc}</p>
-        </div>
-
-        {!insideManagement && (
-          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowDeleteAccountModal(true)}
-              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-[#9E3B33]/30 bg-[#9E3B33]/8 px-3 py-2 text-xs font-semibold text-[#9E3B33] hover:bg-[#9E3B33]/15"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t.deleteAccountTriggerButton}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-[#2C2C2C]/15 bg-[#F4EFEA] px-3 py-2 text-xs font-semibold text-[#2C2C2C] hover:bg-[#E8A588]/20"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t.adminSignOutButton}</span>
-            </button>
+  const renderRegistrationForm = (
+    insideManagement: boolean,
+    options?: { isModal?: boolean; onCancel?: () => void }
+  ) => {
+    const isModal = Boolean(options?.isModal);
+    const showAdditionalCopy = hotels.length > 0;
+    return (
+      <section
+        className={
+          isModal
+            ? 'w-full'
+            : insideManagement
+              ? 'mx-auto max-w-xl rounded-2xl border border-[#2C2C2C]/10 bg-[#FFFFFF] p-5 sm:p-6'
+              : 'mx-auto max-w-xl rounded-3xl border border-[#2C2C2C]/10 bg-[#FAF7F2] p-5 shadow-[var(--shadow-card)] sm:p-8'
+        }
+      >
+        <div className="mb-5 flex items-start justify-between gap-3 border-b border-[#2C2C2C]/10 pb-4">
+          <div>
+            <h2 className="text-xl font-bold text-[#2C2C2C] sm:text-2xl">
+              {showAdditionalCopy ? t.hotelAddModalTitle : t.hotelRegTitle}
+            </h2>
+            <p className="mt-1 text-sm text-[#685F58]">
+              {showAdditionalCopy ? t.hotelAddModalDesc : t.hotelRegDesc}
+            </p>
           </div>
-        )}
-      </div>
 
-      <form onSubmit={handleRegisterSubmit} className="space-y-4">
-        <div>
-          <label
-            htmlFor="hotel-reg-name"
-            className="mb-1.5 block text-sm font-semibold text-[#2C2C2C]"
-          >
-            {t.hotelNameLabel}
-            <span className="ms-1 text-[#8C5338]">{t.requiredMark}</span>
-          </label>
-          <input
-            id="hotel-reg-name"
-            type="text"
-            value={regName}
-            onChange={(e) => {
-              setRegName(e.target.value);
-              setRegError(null);
-            }}
-            placeholder={t.hotelNamePlaceholder}
-            maxLength={150}
-            className="min-h-[48px] w-full rounded-xl border border-[#2C2C2C]/15 bg-[#FFFFFF] px-3.5 py-2.5 text-sm text-[#2C2C2C] focus:outline-none focus:ring-2 focus:ring-[#C58B6D]"
-          />
-        </div>
+          {!insideManagement && !isModal && (
+            <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowDeleteAccountModal(true)}
+                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-[#9E3B33]/30 bg-[#9E3B33]/8 px-3 py-2 text-xs font-semibold text-[#9E3B33] hover:bg-[#9E3B33]/15"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t.deleteAccountTriggerButton}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-[#2C2C2C]/15 bg-[#F4EFEA] px-3 py-2 text-xs font-semibold text-[#2C2C2C] hover:bg-[#E8A588]/20"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t.adminSignOutButton}</span>
+              </button>
+            </div>
+          )}
 
-        <div>
-          <label
-            htmlFor="hotel-reg-phone"
-            className="mb-1.5 block text-sm font-semibold text-[#2C2C2C]"
-          >
-            {t.hotelPhoneLabel}
-            <span className="ms-1 text-[#8C5338]">{t.requiredMark}</span>
-          </label>
-          <PhoneNumberInput
-            id="hotel-reg-phone"
-            value={regPhone}
-            onChange={(nextVal) => {
-              setRegPhone(nextVal);
-              setRegError(null);
-            }}
-            placeholder={t.hotelPhonePlaceholder}
-            phoneAriaLabel={t.hotelPhoneLabel}
-            dialCodeLabel={t.fieldDialCodeLabel}
-            editLabel={t.fieldDialCodeEdit}
-            lockLabel={t.fieldDialCodeDone}
-            maxLength={21}
-          />
-        </div>
-
-        <div>
-          <label
-            htmlFor="hotel-reg-email"
-            className="mb-1.5 block text-sm font-semibold text-[#2C2C2C]"
-          >
-            {t.hotelEmailLabel}
-            <span className="ms-1 text-[#8C5338]">{t.requiredMark}</span>
-          </label>
-          <input
-            id="hotel-reg-email"
-            type="email"
-            dir="ltr"
-            value={regEmail}
-            onChange={(e) => {
-              setRegEmail(e.target.value);
-              setRegError(null);
-            }}
-            placeholder={t.hotelEmailPlaceholder}
-            maxLength={200}
-            className="ltr-field min-h-[48px] w-full rounded-xl border border-[#2C2C2C]/15 bg-[#FFFFFF] px-3.5 py-2.5 text-sm text-[#2C2C2C] focus:outline-none focus:ring-2 focus:ring-[#C58B6D]"
-          />
-          <p className="mt-1.5 text-xs text-[#685F58]">{t.hotelEmailUniqueHint}</p>
-        </div>
-
-        <div>
-          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-            <label
-              htmlFor="hotel-reg-terms"
-              className="block text-sm font-semibold text-[#2C2C2C]"
-            >
-              {t.hotelTermsInputLabel}
-            </label>
+          {isModal && options?.onCancel && (
             <button
               type="button"
-              onClick={() => setRegTerms(defaultTermsTemplate)}
-              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#2C2C2C]/15 bg-[#F4EFEA] px-2.5 py-1 text-xs font-semibold text-[#8C5338] hover:bg-[#E8A588]/20"
-            >
-              <RotateCcw className="h-3 w-3" aria-hidden="true" />
-              <span>{t.hotelTermsResetDefault}</span>
-            </button>
-          </div>
-          <textarea
-            id="hotel-reg-terms"
-            rows={4}
-            value={regTerms}
-            onChange={(e) => setRegTerms(e.target.value)}
-            placeholder={t.hotelTermsPlaceholder}
-            maxLength={HOTEL_TERMS_MAX_LENGTH}
-            className="w-full rounded-xl border border-[#2C2C2C]/15 bg-[#FFFFFF] px-3.5 py-2.5 text-sm leading-relaxed text-[#2C2C2C] focus:outline-none focus:ring-2 focus:ring-[#C58B6D]"
-          />
-        </div>
-
-        {regError && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-xl border border-[#9E3B33]/30 bg-[#9E3B33]/10 px-3.5 py-2.5 text-xs font-medium text-[#9E3B33] sm:text-sm"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{regError}</span>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-2.5 pt-2">
-          <button
-            type="submit"
-            disabled={regSubmitting}
-            className="inline-flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#2C2C2C] px-6 py-3 text-sm font-bold text-[#FAF7F2] shadow-sm transition-all hover:bg-[#2C2C2C]/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C58B6D] disabled:opacity-55"
-          >
-            {regSubmitting ? (
-              <Loader2 className="h-4 w-4 animate-spin text-[#E8A588]" aria-hidden="true" />
-            ) : (
-              <Send className="h-4 w-4 text-[#E8A588]" aria-hidden="true" />
-            )}
-            <span>{regSubmitting ? t.hotelSubmittingReg : t.hotelSubmitRegButton}</span>
-          </button>
-
-          {hotels.length > 0 && (
-            <button
-              type="button"
-              onClick={() => handleSelectPortalTab('info')}
-              className="inline-flex min-h-[50px] items-center justify-center rounded-2xl border border-[#2C2C2C]/15 bg-[#F4EFEA] px-5 py-3 text-sm font-semibold text-[#2C2C2C] hover:bg-[#E8A588]/20"
+              onClick={options.onCancel}
+              className="inline-flex min-h-[38px] shrink-0 items-center justify-center rounded-xl border border-[#2C2C2C]/15 bg-[#FFFFFF] px-3 text-xs font-semibold text-[#685F58] hover:text-[#2C2C2C]"
             >
               {t.ownerCancelDelete}
             </button>
           )}
         </div>
-      </form>
-    </section>
-  );
+
+        <form onSubmit={handleRegisterSubmit} className="space-y-4">
+          <div>
+            <label
+              htmlFor="hotel-reg-name"
+              className="mb-1.5 block text-sm font-semibold text-[#2C2C2C]"
+            >
+              {t.hotelNameLabel}
+              <span className="ms-1 text-[#8C5338]">{t.requiredMark}</span>
+            </label>
+            <input
+              id="hotel-reg-name"
+              type="text"
+              value={regName}
+              onChange={(e) => {
+                setRegName(e.target.value);
+                setRegError(null);
+              }}
+              placeholder={t.hotelNamePlaceholder}
+              maxLength={150}
+              className="min-h-[48px] w-full rounded-xl border border-[#2C2C2C]/15 bg-[#FFFFFF] px-3.5 py-2.5 text-sm text-[#2C2C2C] focus:outline-none focus:ring-2 focus:ring-[#C58B6D]"
+            />
+          </div>
+
+          <HotelRoomsRangeEditor
+            rooms={regRooms}
+            onChange={(nextRooms) => {
+              setRegRooms(nextRooms);
+              setRegError(null);
+            }}
+            t={t}
+            lang={lang}
+            idPrefix={isModal ? 'hotel-modal-reg' : 'hotel-reg'}
+            disabled={regSubmitting}
+          />
+
+          <div>
+            <label
+              htmlFor="hotel-reg-phone"
+              className="mb-1.5 block text-sm font-semibold text-[#2C2C2C]"
+            >
+              {t.hotelPhoneLabel}
+              <span className="ms-1 text-[#8C5338]">{t.requiredMark}</span>
+            </label>
+            <PhoneNumberInput
+              id="hotel-reg-phone"
+              value={regPhone}
+              onChange={(nextVal) => {
+                setRegPhone(nextVal);
+                setRegError(null);
+              }}
+              placeholder={t.hotelPhonePlaceholder}
+              phoneAriaLabel={t.hotelPhoneLabel}
+              dialCodeLabel={t.fieldDialCodeLabel}
+              editLabel={t.fieldDialCodeEdit}
+              lockLabel={t.fieldDialCodeDone}
+              maxLength={21}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="hotel-reg-email"
+              className="mb-1.5 block text-sm font-semibold text-[#2C2C2C]"
+            >
+              {t.hotelEmailLabel}
+              <span className="ms-1 text-[#8C5338]">{t.requiredMark}</span>
+            </label>
+            <input
+              id="hotel-reg-email"
+              type="email"
+              dir="ltr"
+              value={regEmail}
+              onChange={(e) => {
+                setRegEmail(e.target.value);
+                setRegError(null);
+              }}
+              placeholder={t.hotelEmailPlaceholder}
+              maxLength={200}
+              className="ltr-field min-h-[48px] w-full rounded-xl border border-[#2C2C2C]/15 bg-[#FFFFFF] px-3.5 py-2.5 text-sm text-[#2C2C2C] focus:outline-none focus:ring-2 focus:ring-[#C58B6D]"
+            />
+            <p className="mt-1.5 text-xs text-[#685F58]">
+              {showAdditionalCopy ? t.hotelEmailSameAccountHint : t.hotelEmailUniqueHint}
+            </p>
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="hotel-reg-terms"
+                className="block text-sm font-semibold text-[#2C2C2C]"
+              >
+                {t.hotelTermsInputLabel}
+              </label>
+              <button
+                type="button"
+                onClick={() => setRegTerms(defaultTermsTemplate)}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#2C2C2C]/15 bg-[#F4EFEA] px-2.5 py-1 text-xs font-semibold text-[#8C5338] hover:bg-[#E8A588]/20"
+              >
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                <span>{t.hotelTermsResetDefault}</span>
+              </button>
+            </div>
+            <textarea
+              id="hotel-reg-terms"
+              rows={4}
+              value={regTerms}
+              onChange={(e) => setRegTerms(e.target.value)}
+              placeholder={t.hotelTermsPlaceholder}
+              maxLength={HOTEL_TERMS_MAX_LENGTH}
+              className="w-full rounded-xl border border-[#2C2C2C]/15 bg-[#FFFFFF] px-3.5 py-2.5 text-sm leading-relaxed text-[#2C2C2C] focus:outline-none focus:ring-2 focus:ring-[#C58B6D]"
+            />
+          </div>
+
+          {regError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-[#9E3B33]/30 bg-[#9E3B33]/10 px-3.5 py-2.5 text-xs font-medium text-[#9E3B33] sm:text-sm"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{regError}</span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-2">
+            <button
+              type="submit"
+              disabled={regSubmitting}
+              className="inline-flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#2C2C2C] px-6 py-3 text-sm font-bold text-[#FAF7F2] shadow-sm transition-all hover:bg-[#2C2C2C]/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C58B6D] disabled:opacity-55"
+            >
+              {regSubmitting ? (
+                <Loader2 className="h-4 w-4 animate-spin text-[#E8A588]" aria-hidden="true" />
+              ) : (
+                <Send className="h-4 w-4 text-[#E8A588]" aria-hidden="true" />
+              )}
+              <span>{regSubmitting ? t.hotelSubmittingReg : t.hotelSubmitRegButton}</span>
+            </button>
+
+            {hotels.length > 0 && (
+              <button
+                type="button"
+                onClick={
+                  options?.onCancel
+                    ? options.onCancel
+                    : () => handleSelectPortalTab('info')
+                }
+                className="inline-flex min-h-[50px] items-center justify-center rounded-2xl border border-[#2C2C2C]/15 bg-[#F4EFEA] px-5 py-3 text-sm font-semibold text-[#2C2C2C] hover:bg-[#E8A588]/20"
+              >
+                {t.ownerCancelDelete}
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+    );
+  };
 
   const handleAccountDeleted = () => {
     if (user?.uid) {
@@ -1972,13 +2219,32 @@ export function HotelPortal({
                 aria-label={t.hotelSwitchLabel}
                 className="min-h-[44px] rounded-xl border border-[#2C2C2C]/15 bg-[#FFFFFF] px-3.5 text-sm font-semibold text-[#2C2C2C] focus:outline-none focus:ring-2 focus:ring-[#C58B6D]"
               >
-                {hotels.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {h.name}
-                  </option>
-                ))}
+                {hotels.map((h) => {
+                  const statusLabel =
+                    h.status === 'pending'
+                      ? t.statusPending
+                      : h.status === 'suspended'
+                        ? t.statusSuspended
+                        : isHotelExpired(h)
+                          ? t.statusExpired
+                          : t.statusActive;
+                  return (
+                    <option key={h.id} value={h.id}>
+                      {h.name} — {statusLabel}
+                    </option>
+                  );
+                })}
               </select>
             )}
+
+            <button
+              type="button"
+              onClick={handleOpenAddHotelModal}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#C58B6D]/45 bg-[#E8A588]/18 px-3.5 py-2 text-xs font-bold text-[#8C5338] whitespace-nowrap transition-colors hover:bg-[#E8A588]/30"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>{t.hotelAddAnotherButton}</span>
+            </button>
 
             <button
               type="button"
@@ -1993,7 +2259,9 @@ export function HotelPortal({
               }}
               onClick={() =>
                 handleOpenManagement(
-                  activeHotel.status === 'approved' ? undefined : 'register'
+                  activeHotel.status === 'approved' || approvedHotels.length > 0
+                    ? undefined
+                    : 'register'
                 )
               }
               className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
@@ -2040,6 +2308,46 @@ export function HotelPortal({
           />
         </div>
       </section>
+
+      {hotelAddedSuccessName && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#2E6B47]/35 bg-[#2E6B47]/10 px-4 py-3 text-xs font-semibold text-[#2E6B47] sm:text-sm print:hidden"
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              <strong>{hotelAddedSuccessName}</strong> — {t.hotelAddSuccessNotice}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setHotelAddedSuccessName(null)}
+            className="rounded-lg border border-[#2E6B47]/25 bg-[#FFFFFF] px-2.5 py-1 text-xs font-bold text-[#2E6B47] hover:bg-[#2E6B47]/10"
+          >
+            {t.attCloseBtn}
+          </button>
+        </div>
+      )}
+
+      {showAddHotelModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.hotelAddModalTitle}
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#2C2C2C]/55 p-4 backdrop-blur-xs print:hidden"
+        >
+          <div className="my-auto max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-[#2C2C2C]/15 bg-[#FAF7F2] p-5 shadow-xl sm:p-7">
+            {renderRegistrationForm(false, {
+              isModal: true,
+              onCancel: () => {
+                setRegError(null);
+                setShowAddHotelModal(false);
+              },
+            })}
+          </div>
+        </div>
+      )}
 
       {showDeleteAccountModal && user && (
         <DeleteAccountModal
@@ -2238,6 +2546,69 @@ export function HotelPortal({
                     </button>
                   </div>
                 </div>
+              </section>
+
+              {/* Editable Hotel Rooms Card */}
+              <section className="rounded-3xl border border-[#2C2C2C]/10 bg-[#FAF7F2] p-5 shadow-[var(--shadow-card)] sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <KeyRound className="h-5 w-5 text-[#8C5338]" aria-hidden="true" />
+                    <h3 className="text-lg font-bold text-[#2C2C2C]">
+                      {t.hotelRoomsSectionTitle}
+                    </h3>
+                  </div>
+                  {!areRoomListsEqual(roomsDraft, activeHotel.rooms ?? []) && (
+                    <span className="rounded-lg border border-[#C58B6D]/40 bg-[#E8A588]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#8C5338]">
+                      {t.hotelRoomsUnsavedHint}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#685F58] sm:text-sm">
+                  {t.hotelRoomsSectionDesc}
+                </p>
+
+                <form onSubmit={handleSaveRooms} className="mt-4 space-y-3">
+                  <HotelRoomsRangeEditor
+                    rooms={roomsDraft}
+                    onChange={(nextRooms) => {
+                      setRoomsDraft(nextRooms);
+                      setRoomsSavedMsg(false);
+                    }}
+                    t={t}
+                    lang={lang}
+                    idPrefix={`hotel-settings-${activeHotel.id}`}
+                    disabled={savingRooms}
+                    hideTitle
+                  />
+
+                  {roomsSavedMsg && (
+                    <div
+                      role="status"
+                      className="flex items-center gap-2 rounded-xl border border-[#2E6B47]/30 bg-[#2E6B47]/10 px-3 py-2 text-xs font-semibold text-[#2E6B47]"
+                    >
+                      <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{t.hotelRoomsSavedSuccess}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={
+                      savingRooms ||
+                      areRoomListsEqual(roomsDraft, activeHotel.rooms ?? [])
+                    }
+                    className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#2C2C2C] px-4 py-2.5 text-sm font-bold text-[#FAF7F2] transition-all hover:bg-[#2C2C2C]/90 disabled:opacity-50"
+                  >
+                    {savingRooms ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-[#E8A588]" aria-hidden="true" />
+                    ) : (
+                      <Save className="h-4 w-4 text-[#E8A588]" aria-hidden="true" />
+                    )}
+                    <span>
+                      {savingRooms ? t.hotelRoomsSavingButton : t.hotelRoomsSaveButton}
+                    </span>
+                  </button>
+                </form>
               </section>
 
               {/* Editable Hotel Terms & Policies Card */}
@@ -3144,23 +3515,55 @@ export function HotelPortal({
                                 {t.hotelRoomInputLabel}
                                 <span className="ms-1 text-[#8C5338]">{t.requiredMark}</span>
                               </label>
-                              <input
-                                id={`room-${session.id}`}
-                                type="text"
-                                dir="ltr"
-                                required
-                                value={roomVal}
-                                onChange={(e) => {
-                                  const nextRoom = e.target.value;
-                                  setRoomInputs((prev) => ({
-                                    ...prev,
-                                    [session.id]: nextRoom,
-                                  }));
-                                }}
-                                placeholder={t.hotelRoomPlaceholder}
-                                maxLength={40}
-                                className="ltr-field tabular-nums min-h-[48px] w-full rounded-xl border border-[#2C2C2C]/20 bg-[#FFFFFF] px-3.5 py-2 text-sm font-bold text-[#2C2C2C] focus:outline-none focus:ring-2 focus:ring-[#C58B6D]"
-                              />
+                              {(activeHotel.rooms?.length ?? 0) > 0 ? (
+                                <select
+                                  id={`room-${session.id}`}
+                                  required
+                                  value={
+                                    activeHotel.rooms!.includes(roomVal) ? roomVal : ''
+                                  }
+                                  onChange={(e) => {
+                                    const nextRoom = e.target.value;
+                                    setRoomInputs((prev) => ({
+                                      ...prev,
+                                      [session.id]: nextRoom,
+                                    }));
+                                  }}
+                                  className="min-h-[48px] w-full rounded-xl border border-[#2C2C2C]/20 bg-[#FFFFFF] px-3.5 py-2 text-sm font-bold tabular-nums text-[#2C2C2C] focus:outline-none focus:ring-2 focus:ring-[#C58B6D]"
+                                >
+                                  <option value="" disabled>
+                                    {t.hotelRoomSelectPlaceholder}
+                                  </option>
+                                  {activeHotel.rooms!.map((roomOption) => (
+                                    <option key={roomOption} value={roomOption}>
+                                      {roomOption}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <>
+                                  <input
+                                    id={`room-${session.id}`}
+                                    type="text"
+                                    dir="ltr"
+                                    required
+                                    value={roomVal}
+                                    onChange={(e) => {
+                                      const nextRoom = e.target.value;
+                                      setRoomInputs((prev) => ({
+                                        ...prev,
+                                        [session.id]: nextRoom,
+                                      }));
+                                    }}
+                                    placeholder={t.hotelRoomPlaceholder}
+                                    maxLength={40}
+                                    className="ltr-field tabular-nums min-h-[48px] w-full rounded-xl border border-[#2C2C2C]/20 bg-[#FFFFFF] px-3.5 py-2 text-sm font-bold text-[#2C2C2C] focus:outline-none focus:ring-2 focus:ring-[#C58B6D]"
+                                  />
+                                  <p className="mt-1 text-[11px] leading-snug text-[#685F58]">
+                                    {t.hotelRoomConfigureHint}
+                                  </p>
+                                </>
+                              )}
                             </div>
 
                             <div className="sm:col-span-8">
@@ -4071,9 +4474,13 @@ export function HotelPortal({
             </div>
           }
         >
-          {unlockedManagement && unlockedManagement.hotelId === activeHotel.id ? (
+          {unlockedManagement && unlockedManagement.ownerUid === user.uid ? (
             <HotelManagementHub
               hotel={activeHotel}
+              ownerHotels={hotels}
+              hrHotelScope={hrHotelScope}
+              onChangeHrHotelScope={setHrHotelScope}
+              onSelectHotelId={(nextId) => setSelectedHotelId(nextId)}
               ownerUid={user.uid}
               employees={employees}
               attendanceRecords={attendanceRecords}
@@ -4116,11 +4523,12 @@ export function HotelPortal({
             <HotelManagementAuthGate
               hotel={activeHotel}
               ownerUid={user.uid}
+              allOwnerHotelIds={hotels.map((h) => h.id)}
               allOwnerHotelEmails={hotels.map((h) => h.email ?? '').filter(Boolean)}
               t={t}
               onUnlocked={(account) => {
                 setUnlockedManagement({
-                  hotelId: activeHotel.id,
+                  ownerUid: user.uid,
                   email: account.email,
                 });
               }}

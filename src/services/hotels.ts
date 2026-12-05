@@ -60,6 +60,7 @@ import {
   resolveHotelTermsText,
 } from '../utils/hotelTerms';
 import { normalizeArchivedEfficiencyStats } from '../utils/hotelStats';
+import { normalizeHotelRooms } from '../utils/hotelRooms';
 
 export const HOTELS_COLLECTION = 'hotels';
 export const EMAIL_REGISTRY_COLLECTION = 'email_registry';
@@ -111,6 +112,7 @@ function mapSnapshotToHotel(id: string, data: DocumentData): HotelRecord {
     archivedStats: data.archivedStats
       ? normalizeArchivedEfficiencyStats(data.archivedStats)
       : null,
+    rooms: normalizeHotelRooms(data.rooms),
   };
 }
 
@@ -137,8 +139,9 @@ async function checkEmailRegistryCollision(
   options?: {
     disallowedHotelEmails?: string[];
     rejectSameAsHotel?: boolean;
+    allowSameOwnerHotelUid?: string;
   }
-): Promise<{ emailHash: string }> {
+): Promise<{ emailHash: string; alreadyReservedBySameOwner: boolean }> {
   const disallowedSet = new Set(
     (options?.disallowedHotelEmails ?? [])
       .map((item) => normalizeEmail(item))
@@ -158,13 +161,21 @@ async function checkEmailRegistryCollision(
   );
 
   if (regSnap.exists()) {
-    const rawKind = regSnap.data()?.kind as EmailRegistryKind | undefined;
+    const data = regSnap.data();
+    const rawKind = data?.kind as EmailRegistryKind | undefined;
+    if (
+      options?.allowSameOwnerHotelUid &&
+      rawKind === 'hotel' &&
+      data?.ownerUid === options.allowSameOwnerHotelUid
+    ) {
+      return { emailHash, alreadyReservedBySameOwner: true };
+    }
     throw new EmailConflictError(
       rawKind === 'management' ? 'management_exists' : 'hotel_exists'
     );
   }
 
-  return { emailHash };
+  return { emailHash, alreadyReservedBySameOwner: false };
 }
 
 /**
@@ -203,6 +214,7 @@ export async function registerHotel(params: {
   ownerUid: string;
   ownerEmail: string;
   termsText?: string;
+  rooms?: string[];
   existingOwnerEmails?: string[];
 }): Promise<HotelWithPrivate> {
   const cleanName = params.name.trim().slice(0, 150);
@@ -220,13 +232,18 @@ export async function registerHotel(params: {
     throw new Error('Valid email address is required.');
   }
 
-  const { emailHash } = await checkEmailRegistryCollision(cleanEmail, {
-    disallowedHotelEmails: params.existingOwnerEmails,
-    rejectSameAsHotel: false,
-  });
+  const { emailHash, alreadyReservedBySameOwner } = await checkEmailRegistryCollision(
+    cleanEmail,
+    {
+      disallowedHotelEmails: params.existingOwnerEmails,
+      rejectSameAsHotel: false,
+      allowSameOwnerHotelUid: params.ownerUid,
+    }
+  );
 
   const cleanOwnerEmail = normalizeEmail(params.ownerEmail) || cleanEmail;
   const cleanTermsText = (params.termsText ?? '').trim().slice(0, HOTEL_TERMS_MAX_LENGTH);
+  const cleanRooms = normalizeHotelRooms(params.rooms);
   const id = generateHotelId();
   const path = `${HOTELS_COLLECTION}/${id}`;
 
@@ -238,6 +255,7 @@ export async function registerHotel(params: {
     isActive: false,
     expiresAt: null,
     termsText: cleanTermsText,
+    rooms: cleanRooms,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -264,7 +282,9 @@ export async function registerHotel(params: {
     const batch = writeBatch(db);
     batch.set(doc(db, HOTELS_COLLECTION, id), hotelPayload);
     batch.set(doc(db, HOTELS_COLLECTION, id, 'private', 'info'), privatePayload);
-    batch.set(doc(db, EMAIL_REGISTRY_COLLECTION, emailHash), registryPayload);
+    if (!alreadyReservedBySameOwner) {
+      batch.set(doc(db, EMAIL_REGISTRY_COLLECTION, emailHash), registryPayload);
+    }
     await withTimeout(
       batch.commit(),
       FIRESTORE_OP_TIMEOUT_MS,
@@ -279,6 +299,7 @@ export async function registerHotel(params: {
       isActive: false,
       expiresAt: null,
       termsText: cleanTermsText,
+      rooms: cleanRooms,
       createdAt: new Date(),
       updatedAt: new Date(),
       email: cleanEmail,
@@ -346,6 +367,26 @@ export async function getHotelManagementAccount(
     }
     handleFirestoreError(error, OperationType.GET, path);
   }
+}
+
+/**
+ * Finds an existing management account across all hotels owned by the same user,
+ * preferring the active hotel first so multi-hotel owners only need one Management login.
+ */
+export async function findOwnerManagementAccount(
+  preferredHotelId: string,
+  allOwnerHotelIds: readonly string[]
+): Promise<{ hotelId: string; account: HotelManagementAccount } | null> {
+  const candidateIds = Array.from(
+    new Set([preferredHotelId, ...allOwnerHotelIds].filter(Boolean))
+  );
+  for (const hid of candidateIds) {
+    const existing = await getHotelManagementAccount(hid);
+    if (existing) {
+      return { hotelId: hid, account: existing };
+    }
+  }
+  return null;
 }
 
 async function requestServerPasswordHash(password: string): Promise<string> {
@@ -770,6 +811,23 @@ export async function updateHotelShiftSettings(
   }
 }
 
+export async function updateHotelRooms(
+  hotelId: string,
+  rooms: readonly string[]
+): Promise<string[]> {
+  const path = `${HOTELS_COLLECTION}/${hotelId}`;
+  const normalized = normalizeHotelRooms(rooms);
+  try {
+    await updateDoc(doc(db, HOTELS_COLLECTION, hotelId), {
+      rooms: normalized,
+      updatedAt: serverTimestamp(),
+    });
+    return normalized;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteHotel(hotelId: string): Promise<void> {
   const path = `${HOTELS_COLLECTION}/${hotelId}`;
   try {
@@ -796,13 +854,21 @@ export async function deleteHotel(hotelId: string): Promise<void> {
       }
     }
 
+    const ownedRegistryHashes: string[] = [];
+    for (const hash of hashesToDelete) {
+      const regSnap = await getDoc(doc(db, EMAIL_REGISTRY_COLLECTION, hash)).catch(() => null);
+      if (regSnap?.exists() && regSnap.data()?.hotelId === hotelId) {
+        ownedRegistryHashes.push(hash);
+      }
+    }
+
     const batch = writeBatch(db);
     batch.delete(doc(db, HOTELS_COLLECTION, hotelId, 'private', 'info'));
     if (mgmtSnap?.exists()) {
       batch.delete(doc(db, HOTELS_COLLECTION, hotelId, 'private', 'management'));
     }
     batch.delete(doc(db, HOTELS_COLLECTION, hotelId));
-    for (const hash of hashesToDelete) {
+    for (const hash of ownedRegistryHashes) {
       batch.delete(doc(db, EMAIL_REGISTRY_COLLECTION, hash));
     }
     await batch.commit();

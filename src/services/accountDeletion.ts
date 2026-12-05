@@ -248,10 +248,13 @@ export async function permanentlyDeleteSignedInHotelAccount(params: {
       }
     }
 
-    // Delete hotel doc + private docs + email_registry reservations atomically in one batch.
+    // Delete hotel doc + private docs + email_registry reservations owned by this hotel atomically.
     rootRefs.push(doc(db, HOTELS_COLLECTION, hotelId));
     for (const hash of emailHashes) {
-      rootRefs.push(doc(db, EMAIL_REGISTRY_COLLECTION, hash));
+      const regSnap = await getDoc(doc(db, EMAIL_REGISTRY_COLLECTION, hash)).catch(() => null);
+      if (regSnap?.exists() && regSnap.data()?.hotelId === hotelId) {
+        rootRefs.push(regSnap.ref);
+      }
     }
     hotelRootBatches.push(rootRefs);
   }

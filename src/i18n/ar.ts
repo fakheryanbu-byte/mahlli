@@ -1159,6 +1159,54 @@ export const ar = {
   // Privacy Policy Page (/privacy)
   privacyPageTitle: 'سياسة الخصوصية — منصة أُقي',
   privacyPageUpdatedLabel: 'آخر تحديث: أبريل 2026',
+
+  // Multi-Hotel Addition & Unified HR Management
+  hotelAddAnotherButton: 'إضافة فندق',
+  hotelAddModalTitle: 'إضافة فندق جديد تحت نفس الحساب',
+  hotelAddModalDesc:
+    'أدخل بيانات الفندق الجديد بنفس آلية التسجيل؛ سيُرسل الطلب للموافقة من الحساب الرئيسي، وبعد اعتماده يمكنك متابعة الموظفين والحضور والإجازات لجميع فنادقك من حساب واحد.',
+  hotelAddSuccessNotice:
+    'تم إرسال طلب إضافة الفندق الجديد بنجاح وهو الآن بانتظار موافقة الحساب الرئيسي.',
+  hotelEmailSameAccountHint:
+    'يمكنك استخدام نفس البريد الإلكتروني لحسابك أو بريد مخصص لهذا الفرع (يُمنع استخدام بريد فندق لحساب آخر أو بريد الإدارة).',
+  mgmtHrScopeLabel: 'نطاق المتابعة:',
+  mgmtHrScopeCurrentHotel: 'الفندق الحالي فقط',
+  mgmtHrScopeAllHotels: 'جميع الفنادق المعتمدة (موحد)',
+  mgmtHrBranchLabel: 'الفندق / الفرع',
+  mgmtHrBranchCountSuffix: 'فنادق',
+
+  // Hotel Rooms Range Builder & Reception Selection
+  hotelRoomsFieldTitle: 'غرف الفندق',
+  hotelRoomsAddLabel: 'أضف الغرف',
+  hotelRoomsAddButton: 'أضف الغرف',
+  hotelRoomsFromLabel: 'من',
+  hotelRoomsToLabel: 'إلى',
+  hotelRoomsFromPlaceholder: 'البداية',
+  hotelRoomsToPlaceholder: 'النهاية',
+  hotelRoomsAddedCountLabel: 'عدد الغرف المضافة',
+  hotelRoomsCountUnit: 'غرفة',
+  hotelRoomsCountUnitSingle: 'غرفة',
+  hotelRoomsHelperHint: 'أضف نطاق الغرف لكل طابق تباعاً.',
+  hotelRoomsShowListBtn: 'عرض الغرف',
+  hotelRoomsHideListBtn: 'إخفاء الغرف',
+  hotelRoomsClearAllBtn: 'مسح الكل',
+  hotelRoomsRemoveRangeAria: 'حذف النطاق',
+  hotelRoomsRemoveSingleAria: 'حذف الغرفة',
+  hotelRoomsErrInvalidFrom: 'يرجى إدخال رقم بداية صحيح في خانة «من».',
+  hotelRoomsErrInvalidTo: 'يرجى إدخال رقم نهاية صحيح في خانة «إلى».',
+  hotelRoomsErrReversedRange: 'يجب أن يكون رقم «إلى» أكبر من أو يساوي رقم «من».',
+  hotelRoomsErrRangeTooLarge: 'الحد الأقصى للنطاق الواحد هو {max} غرفة في المرة الواحدة.',
+  hotelRoomsErrMaxTotal: 'الحد الأقصى لعدد غرف الفندق هو {max} غرفة.',
+  hotelRoomsSectionTitle: 'غرف الفندق',
+  hotelRoomsSectionDesc: 'تظهر هذه القائمة لاختيار الغرفة مباشرة عند الاستقبال.',
+  hotelRoomsSaveButton: 'حفظ قائمة الغرف',
+  hotelRoomsSavingButton: 'جارٍ الحفظ...',
+  hotelRoomsSavedSuccess: 'تم حفظ قائمة غرف الفندق بنجاح.',
+  hotelRoomsUnsavedHint: 'تغييرات غير محفوظة',
+  hotelRoomSelectPlaceholder: 'اختر رقم الغرفة',
+  hotelRoomSelectRequiredErr: 'يرجى اختيار رقم غرفة صحيح من قائمة غرف الفندق.',
+  hotelRoomConfigureHint:
+    'يمكنك إضافة أرقام غرف الفندق في بطاقة «غرف الفندق» ليظهر اختيار الغرفة كقائمة جاهزة بدون كتابة.',
 };
 
 export type TranslationKeys = typeof ar;
